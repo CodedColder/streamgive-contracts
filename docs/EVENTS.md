@@ -304,6 +304,16 @@ Emitted when an NGO sets or updates its category bitmask. Each set bit correspon
 | Topics | `("catset", owner: Address)` |
 | Data | `categories: u32` |
 
+### `cntrycode`
+
+Emitted by `set_country_code` when a registered NGO sets or clears its ISO
+3166-1 alpha-2 country code.
+
+| | |
+|---|---|
+| Topics | `("cntrycode", owner: Address)` |
+| Data | `country_code: Option<String>` |
+
 ## `donation-vault`
 
 ### `init`
