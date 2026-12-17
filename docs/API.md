@@ -137,6 +137,7 @@ returns `NotRegistered`; boolean/list views return empty/false for absent data.
 | `list_ngos_page` | `start: u32, limit: u32` / `NgoOwnerPage` | none | — | — |
 | `update_name` | `owner: Address, name: String` / `Result<(), Error>` | owner | `NotRegistered`, `AlreadyVerified`, `InvalidName`, `NameTooLong` | `renamed` |
 | `set_metadata_uri` | `owner: Address, metadata_uri: Option<String>` / `Result<(), Error>` | owner | `NotRegistered`, `MetadataUriTooLong` | `metadata` |
+| `set_country_code` | `owner: Address, code: Option<String>` / `Result<(), Error>` | owner | `InvalidCountryCode`, `NotRegistered` | `cntrycode` |
 | `metadata_uri` | `owner: Address` / `Option<String>` | none | — | — |
 | `set_categories` | `owner: Address, categories: u32` / `Result<(), Error>` | owner | `InvalidCategories`, `NotRegistered`, `AlreadyVerified` | `catset` |
 | `categories` | `owner: Address` / `u32` | none | — | — |
