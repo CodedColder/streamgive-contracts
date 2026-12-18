@@ -132,12 +132,24 @@ stellar contract invoke --id "$VAULT_ID" --source "$ADMIN" --network "$NETWORK" 
 
 stellar contract invoke --id "$VAULT_ID" --source "$ADMIN" --network "$NETWORK" \
   -- set_min_deposit --min_deposit 1000000
-
-stellar contract invoke --id "$VAULT_ID" --source "$ADMIN" --network "$NETWORK" \
-  -- set_registry --registry "$REGISTRY_ID"
 ```
 
 `set_min_deposit` is in the token's smallest units. To check a function's
 argument names for your installed CLI version, append `--help` after its name,
 for example `-- set_fee_bps --help`. For simulation without submitting, add
 `--send=no` before `--`.
+
+## Link or unlink the NGO registry
+
+Only the vault admin can set or clear the registry. `set_registry` checks that
+the address responds like an `ngo-registry` contract and keeps the previous
+registry if the check fails. Clearing the registry disables NGO verification
+for subsequent streams.
+
+```sh
+stellar contract invoke --id "$VAULT_ID" --source "$ADMIN" --network "$NETWORK" \
+  -- set_registry --registry "$REGISTRY_ID"
+
+stellar contract invoke --id "$VAULT_ID" --source "$ADMIN" --network "$NETWORK" \
+  -- clear_registry
+```
