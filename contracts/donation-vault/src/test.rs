@@ -1421,6 +1421,12 @@ fn max_fee_bps_is_exposed_on_chain() {
 }
 
 #[test]
+fn max_memo_len_is_exposed_on_chain() {
+    let s = setup();
+    assert_eq!(s.client.max_memo_len(), MAX_MEMO_BYTES);
+}
+
+#[test]
 fn token_fee_bps_falls_back_to_the_global_default_with_no_override() {
     let s = setup();
     let treasury = Address::generate(&s.env);
@@ -2649,23 +2655,23 @@ fn modify_rate_bumps_instance_and_stream_ttl() {
 }
 
 #[test]
-fn extend_stream_bumps_stream_ttl() {
+fn bump_stream_ttl_bumps_stream_ttl() {
     let s = setup();
     let stream_id = create_ttl_test_stream(&s);
     age_past_thresholds(&s, Some(stream_id));
 
-    s.client.extend_stream(&stream_id);
+    s.client.bump_stream_ttl(&stream_id);
 
     assert_eq!(stream_ttl(&s, stream_id), STREAM_BUMP_AMOUNT);
 }
 
 #[test]
-fn extend_stream_on_cancelled_stream_still_bumps_ttl() {
+fn bump_stream_ttl_on_cancelled_stream_still_bumps_ttl() {
     let s = setup();
     let stream_id = create_ttl_test_stream(&s);
 
     // Cancel the stream â€” its storage entry stays in place (balance and
-    // rate are zeroed, but the key is never removed), so extend_stream
+    // rate are zeroed, but the key is never removed), so bump_stream_ttl
     // must still be able to keep it alive for historical lookups.
     s.client.cancel_stream(&stream_id);
 
@@ -2673,7 +2679,7 @@ fn extend_stream_on_cancelled_stream_still_bumps_ttl() {
     // doing work, not just leaving the TTL where it already was.
     age_past_thresholds(&s, Some(stream_id));
 
-    s.client.extend_stream(&stream_id);
+    s.client.bump_stream_ttl(&stream_id);
 
     assert_eq!(stream_ttl(&s, stream_id), STREAM_BUMP_AMOUNT);
 }
@@ -3019,14 +3025,14 @@ fn modify_rate_requires_donor_auth() {
 }
 
 #[test]
-fn extend_stream_requires_no_auth() {
+fn bump_stream_ttl_requires_no_auth() {
     let s = setup();
     s.token_admin.mint(&s.donor, &1_000);
     let stream_id = s
         .client
         .create_stream(&s.donor, &s.ngo, &s.token.address, &1_000, &10);
 
-    s.client.extend_stream(&stream_id);
+    s.client.bump_stream_ttl(&stream_id);
 
     assert!(s.env.auths().is_empty());
 }
@@ -9759,4 +9765,180 @@ fn reduce_balance_respects_minimum_duration() {
     assert_eq!(result, Err(Ok(Error::StreamTooShort)));
     assert_eq!(s.client.get_stream(&stream_id).balance, 1_000);
     assert_eq!(s.token.balance(&s.donor), 0);
+}
+
+// =============================================================================
+// Per-token total deposit cap tests (issue #437)
+// =============================================================================
+
+#[test]
+fn token_cap_defaults_to_none_and_can_be_set_and_cleared() {
+    let s = setup();
+    assert_eq!(s.client.token_cap(&s.token.address), None);
+
+    s.client.set_token_cap(&s.token.address, &5_000);
+    assert_eq!(s.client.token_cap(&s.token.address), Some(5_000));
+    assert_last_event(
+        &s.env,
+        (symbol_short!("tokcapset"), s.token.address.clone()),
+        5_000i128,
+    );
+
+    s.client.clear_token_cap(&s.token.address);
+    assert_eq!(s.client.token_cap(&s.token.address), None);
+    assert_last_event(
+        &s.env,
+        (symbol_short!("tokcapclr"), s.token.address.clone()),
+        (),
+    );
+
+    // Clearing when no cap is set is a clean no-op.
+    assert!(s.client.try_clear_token_cap(&s.token.address).is_ok());
+}
+
+#[test]
+fn set_token_cap_rejects_non_positive_values() {
+    let s = setup();
+    assert_eq!(
+        s.client.try_set_token_cap(&s.token.address, &0),
+        Err(Ok(Error::InvalidAmount))
+    );
+    assert_eq!(
+        s.client.try_set_token_cap(&s.token.address, &-100),
+        Err(Ok(Error::InvalidAmount))
+    );
+    assert_eq!(s.client.token_cap(&s.token.address), None);
+}
+
+#[test]
+fn set_token_cap_and_clear_token_cap_require_admin() {
+    let s = setup();
+    s.env.mock_auths(&[]);
+    assert!(s.client.try_set_token_cap(&s.token.address, &1_000).is_err());
+    assert!(s.client.try_clear_token_cap(&s.token.address).is_err());
+}
+
+#[test]
+fn token_cap_allows_hitting_cap_exactly_and_rejects_exceeding_on_create_and_top_up() {
+    let s = setup();
+    s.token_admin.mint(&s.donor, &5_000);
+
+    // Cap the token at 1,500 committed units.
+    s.client.set_token_cap(&s.token.address, &1_500);
+
+    // First stream takes 1,000 (below cap).
+    let stream_id = s
+        .client
+        .create_stream(&s.donor, &s.ngo, &s.token.address, &1_000, &10);
+    assert_eq!(s.client.committed_balance(&s.token.address), 1_000);
+
+    // A second stream of 501 would exceed the 1,500 cap.
+    assert_eq!(
+        s.client
+            .try_create_stream(&s.donor, &s.ngo, &s.token.address, &501, &10),
+        Err(Ok(Error::TokenCapExceeded))
+    );
+
+    // Topping up by 501 would also exceed the cap.
+    assert_eq!(
+        s.client.try_top_up(&stream_id, &501),
+        Err(Ok(Error::TokenCapExceeded))
+    );
+
+    // Topping up by 500 hits the cap of 1,500 exactly and succeeds.
+    s.client.top_up(&stream_id, &500);
+    assert_eq!(s.client.committed_balance(&s.token.address), 1_500);
+
+    // Now at the cap: even a 1-unit stream or top-up is rejected.
+    assert_eq!(
+        s.client
+            .try_create_stream(&s.donor, &s.ngo, &s.token.address, &1, &1),
+        Err(Ok(Error::TokenCapExceeded))
+    );
+    assert_eq!(
+        s.client.try_top_up(&stream_id, &1),
+        Err(Ok(Error::TokenCapExceeded))
+    );
+
+    // Clearing the cap allows new deposits again.
+    s.client.clear_token_cap(&s.token.address);
+    s.client.top_up(&stream_id, &200);
+    assert_eq!(s.client.committed_balance(&s.token.address), 1_700);
+}
+
+#[test]
+fn token_cap_lowered_below_current_balance_blocks_new_deposits_until_balance_drops() {
+    let s = setup();
+    s.token_admin.mint(&s.donor, &3_000);
+
+    // Open a stream with 1,000 committed units.
+    let stream_id = s
+        .client
+        .create_stream(&s.donor, &s.ngo, &s.token.address, &1_000, &10);
+    assert_eq!(s.client.committed_balance(&s.token.address), 1_000);
+
+    // Lower the cap below the current committed balance (600 < 1,000).
+    s.client.set_token_cap(&s.token.address, &600);
+    assert_eq!(s.client.token_cap(&s.token.address), Some(600));
+
+    // Existing committed balance is untouched, and both create_stream and
+    // top_up are blocked while committed balance is above the cap.
+    assert_eq!(s.client.committed_balance(&s.token.address), 1_000);
+    assert_eq!(
+        s.client
+            .try_create_stream(&s.donor, &s.ngo, &s.token.address, &100, &10),
+        Err(Ok(Error::TokenCapExceeded))
+    );
+    assert_eq!(
+        s.client.try_top_up(&stream_id, &100),
+        Err(Ok(Error::TokenCapExceeded))
+    );
+
+    // Existing stream withdrawals continue to work normally.
+    // Advance 50s -> 500 accrues and leaves the vault, dropping committed to 500.
+    s.env.ledger().with_mut(|l| l.timestamp += 50);
+    s.client.withdraw(&stream_id);
+    assert_eq!(s.client.committed_balance(&s.token.address), 500);
+
+    // With committed at 500 and cap at 600, 101 is still rejected, while 100
+    // hits the cap exactly and succeeds.
+    assert_eq!(
+        s.client
+            .try_create_stream(&s.donor, &s.ngo, &s.token.address, &101, &10),
+        Err(Ok(Error::TokenCapExceeded))
+    );
+    let second_id = s
+        .client
+        .create_stream(&s.donor, &s.ngo, &s.token.address, &100, &10);
+    assert_eq!(s.client.get_stream(&second_id).balance, 100);
+    assert_eq!(s.client.committed_balance(&s.token.address), 600);
+}
+
+#[test]
+fn token_cap_is_per_token_and_does_not_affect_other_tokens() {
+    let s = setup();
+    let other_token_admin = Address::generate(&s.env);
+    let other_sac = s
+        .env
+        .register_stellar_asset_contract_v2(other_token_admin.clone());
+    let other_token_sac = token::StellarAssetClient::new(&s.env, &other_sac.address());
+
+    s.token_admin.mint(&s.donor, &2_000);
+    other_token_sac.mint(&s.donor, &2_000);
+
+    // Cap only the primary token at 500.
+    s.client.set_token_cap(&s.token.address, &500);
+
+    assert_eq!(
+        s.client
+            .try_create_stream(&s.donor, &s.ngo, &s.token.address, &600, &10),
+        Err(Ok(Error::TokenCapExceeded))
+    );
+
+    // The uncapped second token can freely accept a larger deposit.
+    let other_id = s
+        .client
+        .create_stream(&s.donor, &s.ngo, &other_sac.address(), &1_000, &10);
+    assert_eq!(s.client.get_stream(&other_id).balance, 1_000);
+    assert_eq!(s.client.token_cap(&other_sac.address()), None);
 }

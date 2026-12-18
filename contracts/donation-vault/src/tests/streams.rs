@@ -1002,38 +1002,38 @@ fn modify_rate_bumps_instance_and_stream_ttl() {
 }
 
 #[test]
-fn extend_stream_bumps_stream_ttl() {
+fn bump_stream_ttl_bumps_stream_ttl() {
     let s = setup();
     let stream_id = create_ttl_test_stream(&s);
     age_past_thresholds(&s, Some(stream_id));
 
-    s.client.extend_stream(&stream_id);
+    s.client.bump_stream_ttl(&stream_id);
 
     assert_eq!(stream_ttl(&s, stream_id), STREAM_BUMP_AMOUNT);
 }
 
 #[test]
-fn extend_stream_on_cancelled_stream_still_bumps_ttl() {
+fn bump_stream_ttl_on_cancelled_stream_still_bumps_ttl() {
     let s = setup();
     let stream_id = create_ttl_test_stream(&s);
 
     s.client.cancel_stream(&stream_id);
     age_past_thresholds(&s, Some(stream_id));
 
-    s.client.extend_stream(&stream_id);
+    s.client.bump_stream_ttl(&stream_id);
 
     assert_eq!(stream_ttl(&s, stream_id), STREAM_BUMP_AMOUNT);
 }
 
 #[test]
-fn extend_stream_requires_no_auth() {
+fn bump_stream_ttl_requires_no_auth() {
     let s = setup();
     s.token_admin.mint(&s.donor, &1_000);
     let stream_id = s
         .client
         .create_stream(&s.donor, &s.ngo, &s.token.address, &1_000, &10);
 
-    s.client.extend_stream(&stream_id);
+    s.client.bump_stream_ttl(&stream_id);
 
     assert!(s.env.auths().is_empty());
 }

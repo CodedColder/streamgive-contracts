@@ -34,7 +34,7 @@ A day is `DAY_IN_LEDGERS = 17,280`, assuming a 5-second ledger.
   retention plus the admin-configured `cancel_grace_ledgers`, so indexers have a
   window to observe the cancellation before the record can be archived.
 - **There are explicit keep-alive calls** for entries that may otherwise go
-  untouched, such as `extend_stream` and `touch_ngo`.
+  untouched, such as `bump_stream_ttl` and `bump_ngo_ttl`.
 
 [STORAGE.md](../STORAGE.md) lists the TTL and storage type for every key.
 

@@ -4,8 +4,11 @@ version = "0.1.0"
 edition = "2021"
 publish = false
 
+[lints]
+workspace = true
+
 [lib]
 crate-type = ["rlib"]
 
 [dependencies]
-soroban-sdk = "27.0.6"
+soroban-sdk = { workspace = true }

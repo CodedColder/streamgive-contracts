@@ -20,7 +20,7 @@ entry point, update the table in the same PR.
 | **Donor** | The address that funded a stream (`stream.donor`), or the `donor` argument when creating one. | That address must sign. |
 | **NGO** | The stream's recipient (`stream.ngo`), or the `ngo` argument of the vault's NGO-scoped calls. In the registry, the `owner` of an NGO entry. | That address must sign. The NGO's payout address (`set_payout_address`) receives funds but cannot authorize anything. |
 | **Deployer** | Whoever deploys the contract. | `__constructor` runs once, inside the deploy transaction, and cannot be called again. |
-| **Anyone** | Any caller. | No `require_auth`. Views only read state. `extend_stream` and `touch_ngo` only extend TTLs. |
+| **Anyone** | Any caller. | No `require_auth`. Views only read state. `bump_stream_ttl` and `bump_ngo_ttl` only extend TTLs. |
 
 There is no **treasury** role. The treasury address receives protocol fees and
 `sweep_surplus` transfers, but no entry point requires its signature. Only the
@@ -83,7 +83,7 @@ for what works while the vault is paused, and the
 | `withdraw_batch` | NGO | All streams must share one NGO, which signs. |
 | `withdraw_all` | NGO | The `ngo` argument signs, once the page contains a stream. An empty page needs no signature and moves nothing. |
 | `set_payout_address` | NGO | The `ngo` argument signs. |
-| `extend_stream` | Anyone | TTL bump only. |
+| `bump_stream_ttl` | Anyone | TTL bump only. |
 | `total_donated` | Anyone | View. |
 | `total_withdrawn` | Anyone | View. |
 | `total_fees_collected` | Anyone | View. |
@@ -164,7 +164,7 @@ for what works while the vault is paused, and the
 | `propose_owner_transfer` | NGO | The `current_owner` argument signs. |
 | `accept_owner_transfer` | NGO | The `new_owner` argument signs. |
 | `cancel_owner_transfer` | NGO | The `owner` argument signs. |
-| `touch_ngo` | Anyone | TTL bump only. |
+| `bump_ngo_ttl` | Anyone | TTL bump only. |
 | `admin` | Anyone | View. |
 | `pending_admin` | Anyone | View. |
 | `total_ngos` | Anyone | View. |
