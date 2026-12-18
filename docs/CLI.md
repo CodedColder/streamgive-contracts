@@ -139,6 +139,26 @@ argument names for your installed CLI version, append `--help` after its name,
 for example `-- set_fee_bps --help`. For simulation without submitting, add
 `--send=no` before `--`.
 
+## Set stream limits
+
+Only the vault admin can set these limits. They are off until configured:
+`set_max_rate` caps the per-second rate used by `create_stream` and
+`modify_rate`, `set_min_duration` sets the shortest allowed time to depletion
+in seconds (`0` disables the check), and `set_max_deposit_per_stream` caps a
+stream's initial deposit and post-top-up balance. Rate and deposit caps must be
+positive.
+
+```sh
+stellar contract invoke --id "$VAULT_ID" --source "$ADMIN" --network "$NETWORK" \
+  -- set_max_rate --max_rate 1000
+
+stellar contract invoke --id "$VAULT_ID" --source "$ADMIN" --network "$NETWORK" \
+  -- set_min_duration --min_duration 60
+
+stellar contract invoke --id "$VAULT_ID" --source "$ADMIN" --network "$NETWORK" \
+  -- set_max_deposit_per_stream --max_deposit 100000000
+```
+
 ## Link or unlink the NGO registry
 
 Only the vault admin can set or clear the registry. `set_registry` checks that
