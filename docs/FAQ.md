@@ -89,7 +89,7 @@ and [the emergency rescue path](./STREAM_LIFECYCLE.md).
 
 `StreamCancelled` (code 15) means a mutation such as `top_up` or `modify_rate`
 was attempted on a stream that was already closed out. `StreamAlreadyCancelled`
-(code 46) means `cancel_stream`, `cancel_streams`, or `rescue_stream` was
+(code 47) means `cancel_stream`, `cancel_streams`, or `rescue_stream` was
 called on a stream that had already been closed out. See the
 [error code table](../README.md#error-codes).
 

@@ -235,6 +235,24 @@ pub struct MaxDepositPerStreamClearedEvent {
     pub data: (),
 }
 
+/// Event emitted when a per-token total deposit cap is configured.
+#[contractevent(topics = ["tokcapset"], data_format = "single-value")]
+#[allow(missing_docs)]
+pub struct TokenCapSetEvent {
+    #[topic]
+    pub token: Address,
+    pub cap: i128,
+}
+
+/// Event emitted when a per-token total deposit cap is cleared.
+#[contractevent(topics = ["tokcapclr"], data_format = "single-value")]
+#[allow(missing_docs)]
+pub struct TokenCapClearedEvent {
+    #[topic]
+    pub token: Address,
+    pub data: (),
+}
+
 /// Event emitted when the minimum stream duration is configured.
 #[contractevent(topics = ["mindur"], data_format = "single-value")]
 #[allow(missing_docs)]

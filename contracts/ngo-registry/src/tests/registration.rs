@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Tests for registering, renaming, describing and leaving the registry:
 //! `register`, `unregister`, `update_name`, name validation and uniqueness,
-//! `owner_by_name`, metadata URIs, categories, `touch_ngo` and owner transfer.
+//! `owner_by_name`, metadata URIs, categories, `bump_ngo_ttl` and owner transfer.
 
 use super::helpers::*;
 use crate::*;
@@ -873,14 +873,14 @@ fn owner_by_name_index_survives_a_swap_and_pop_removal() {
 }
 
 #[test]
-fn touch_ngo_refreshes_the_name_index_ttl() {
+fn bump_ngo_ttl_refreshes_the_name_index_ttl() {
     let (env, client, _admin) = setup();
     let owner = Address::generate(&env);
     let name = name_of(&env, "Red Cross");
     client.register(&owner, &name);
     age_past_thresholds(&env, &client, &owner);
 
-    client.touch_ngo(&owner);
+    client.bump_ngo_ttl(&owner);
 
     let ttl = env.as_contract(&client.address, || {
         env.storage().persistent().get_ttl(&name_key(&env, &name))
@@ -898,10 +898,10 @@ fn owner_by_name_works_for_a_max_length_name() {
     assert_eq!(client.owner_by_name(&long), Some(owner));
 }
 
-// ── touch_ngo ─────────────────────────────────────────────────────────────────
+// ── bump_ngo_ttl ──────────────────────────────────────────────────────────────
 
 #[test]
-fn touch_ngo_leaves_entry_unchanged() {
+fn bump_ngo_ttl_leaves_entry_unchanged() {
     let (env, client, admin) = setup();
     let owner = Address::generate(&env);
     let name = String::from_str(&env, "Red Cross");
@@ -909,7 +909,7 @@ fn touch_ngo_leaves_entry_unchanged() {
     client.approve_ngo(&admin, &owner);
 
     let before = client.get_ngo(&owner);
-    client.touch_ngo(&owner);
+    client.bump_ngo_ttl(&owner);
     let after = client.get_ngo(&owner);
 
     assert_eq!(before, after);
@@ -920,18 +920,18 @@ fn touch_unregistered_ngo_fails() {
     let (env, client, _admin) = setup();
     let random = Address::generate(&env);
 
-    let result = client.try_touch_ngo(&random);
+    let result = client.try_bump_ngo_ttl(&random);
     assert_eq!(result, Err(Ok(Error::NotRegistered)));
 }
 
 #[test]
-fn touch_ngo_bumps_instance_and_ngo_ttl() {
+fn bump_ngo_ttl_bumps_instance_and_ngo_ttl() {
     let (env, client, _admin) = setup();
     let owner = Address::generate(&env);
     client.register(&owner, &String::from_str(&env, "Red Cross"));
     age_past_thresholds(&env, &client, &owner);
 
-    client.touch_ngo(&owner);
+    client.bump_ngo_ttl(&owner);
 
     assert_ttls_bumped(&env, &client, &owner);
 }

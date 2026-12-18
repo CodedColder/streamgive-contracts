@@ -33,7 +33,7 @@ abort the invocation.
 | `depletion_time` | `stream_id: u64` / `Result<Option<u64>, Error>` | none | `StreamNotFound` | — |
 | `pending_payout` | `stream_id: u64` / `Result<(i128, i128), Error>` (net, fee) | none | `StreamNotFound` | — |
 | `pending_refund` | `stream_id: u64` / `Result<i128, Error>` | none | `StreamNotFound` | — |
-| `extend_stream` | `stream_id: u64` / `Result<(), Error>` | none | `StreamNotFound` | — |
+| `bump_stream_ttl` | `stream_id: u64` / `Result<(), Error>` | none | `StreamNotFound` | — |
 | `pause` | none / `Result<(), Error>` | admin | `NotInitialized`, `AlreadyPaused`, `AdminRenounced` | `pause` |
 | `unpause` | none / `Result<(), Error>` | admin | `NotInitialized`, `AlreadyUnpaused`, `AdminRenounced` | `unpause` |
 | `paused` | none / `bool` | none | — | — |
@@ -139,7 +139,7 @@ returns `NotRegistered`; boolean/list views return empty/false for absent data.
 | `batch_approve` | `approver: Address, owners: Vec<Address>` / `Result<(), Error>` | approver | above; atomic on failure | one `approved` per owner |
 | `revoke_ngo` | `approver: Address, ngo_owner: Address` / `Result<(), Error>` | approver | `NotApprover`, `NotRegistered`, `NotVerified` | `revoked` |
 | `renew_ngo` | `ngo_owner: Address` / `Result<(), Error>` | admin | `NoVerifyPeriod`, `NotRegistered`, `NotVerified`, `ArithmeticOverflow` | `renew` |
-| `touch_ngo` | `owner: Address` / `Result<(), Error>` | none | `NotRegistered` | — |
+| `bump_ngo_ttl` | `owner: Address` / `Result<(), Error>` | none | `NotRegistered` | — |
 | `propose_owner_transfer` | `current_owner: Address, new_owner: Address` / `Result<(), Error>` | current owner | `InvalidAdmin`, `NotRegistered` | `ownprop` |
 | `accept_owner_transfer` | `old_owner: Address, new_owner: Address` / `Result<(), Error>` | new owner | `NotRegistered`, `NoPendingAdmin`, `AlreadyRegistered` | `ownaccpt` |
 | `cancel_owner_transfer` | `owner: Address` / `Result<(), Error>` | owner | `NotRegistered`, `NoPendingAdmin` | `owncancel` |

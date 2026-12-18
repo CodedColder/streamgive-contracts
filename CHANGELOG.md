@@ -14,7 +14,7 @@ This project does not yet follow a formal versioning scheme — each contract's
 
 - `donation-vault`: repeated closeout calls to `cancel_stream`,
   `cancel_streams`, and `rescue_stream` now return `StreamAlreadyCancelled`
-  (code 46), while operations blocked by a cancelled stream continue to return
+  (code 47), while operations blocked by a cancelled stream continue to return
   `StreamCancelled` (code 15). Repairs the duplicate import and registry
   interface fragments left by merges. See issues #467 and #468.
 - `ngo-registry`: restore the build. Merges had dropped the definitions behind the

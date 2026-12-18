@@ -66,7 +66,7 @@ eligible for archival.
 | `NgoCount` | Instance | 30d / 29d | Lifetime count of NGO registrations. |
 | `TotalNgos` | Instance | 30d / 29d | Reserved legacy key retained for storage-layout compatibility; callers use `NgoCount`. |
 | `Ngo(Address)` | Persistent | 90d / 89d | One NGO's registry entry (name, verified flag), keyed by its owner address. |
-| `OwnerByName(String)` | Persistent | 90d / 89d | The owner that claimed an NGO name, read by `owner_by_name`. Set by `register` and `update_name`, cleared by `update_name`, `unregister`, `remove_ngo` and `reject_ngo`; refreshed by `touch_ngo`. |
+| `OwnerByName(String)` | Persistent | 90d / 89d | The owner that claimed an NGO name, read by `owner_by_name`. Set by `register` and `update_name`, cleared by `update_name`, `unregister`, `remove_ngo` and `reject_ngo`; refreshed by `bump_ngo_ttl`. |
 | `OwnerIndexCount` | Instance | 30d / 29d | Current number of owners in the registry index. |
 | `OwnerByIndex(u32)` | Persistent | 90d / 89d | Owner address at an index in registration order. |
 | `IndexByOwner(Address)` | Persistent | 90d / 89d | Reverse index from owner address to its registration index. |
@@ -128,7 +128,7 @@ reaches zero and the network **archives** the entry.
 To prevent idle entries from expiring without requiring state modifications, fund transfers,
 or admin keys, both contracts provide dedicated, permissionless keep-alive functions:
 
-#### 1. `donation-vault`: `extend_stream(stream_id: u64)`
+#### 1. `donation-vault`: `bump_stream_ttl(stream_id: u64)`
 
 - **Authorization**: None required (`permissionless`). Callable by donors, recipient
   NGOs, off-chain bots, indexers, or any third party.
@@ -142,10 +142,10 @@ or admin keys, both contracts provide dedicated, permissionless keep-alive funct
 
 ```rust
 // Refresh an idle stream's TTL back to 90 days:
-client.extend_stream(&stream_id);
+client.bump_stream_ttl(&stream_id);
 ```
 
-#### 2. `ngo-registry`: `touch_ngo(owner: Address)`
+#### 2. `ngo-registry`: `bump_ngo_ttl(owner: Address)`
 
 - **Authorization**: None required (`permissionless`). Callable by any account.
 - **Behavior**: Verifies that `DataKey::Ngo(owner)` exists, bumps instance storage
@@ -156,7 +156,7 @@ client.extend_stream(&stream_id);
 
 ```rust
 // Refresh a registered NGO entry's TTL back to 90 days:
-client.touch_ngo(&ngo_owner_address);
+client.bump_ngo_ttl(&ngo_owner_address);
 ```
 
 ### Standard lifecycle entry points that refresh TTL
@@ -174,14 +174,14 @@ The following table summarizes all entry points that automatically bump storage 
 | `donation-vault` | `modify_rate` | Instance (30d), `Stream(id)` (90d) | Donor |
 | `donation-vault` | `cancel_stream` | Instance (30d), `Stream(id)` (90d + `cancel_grace_ledgers`) | Donor |
 | `donation-vault` | `transfer_stream` | Instance (30d), `Stream(id)` (90d), old/new NGO indexes (90d) | Donor |
-| `donation-vault` | `extend_stream` | `Stream(id)` (90d) | **None (Permissionless)** |
+| `donation-vault` | `bump_stream_ttl` | `Stream(id)` (90d) | **None (Permissionless)** |
 | `ngo-registry` | `register` | Instance (30d), `Ngo(owner)` (90d) | Owner |
 | `ngo-registry` | `approve_ngo` | Instance (30d), `Ngo(owner)` (90d) | Admin or approver |
 | `ngo-registry` | `revoke_ngo` | Instance (30d), `Ngo(owner)` (90d) | Admin or approver |
 | `ngo-registry` | `add_approver` | Instance (30d) | Admin |
 | `ngo-registry` | `remove_approver` | Instance (30d) | Admin |
 | `ngo-registry` | `update_name` | Instance (30d), `Ngo(owner)` (90d) | Owner |
-| `ngo-registry` | `touch_ngo` | Instance (30d), `Ngo(owner)` (90d) | **None (Permissionless)** |
+| `ngo-registry` | `bump_ngo_ttl` | Instance (30d), `Ngo(owner)` (90d) | **None (Permissionless)** |
 
 The complete state-changing entry-point matrix is below; entries not listed in
 the earlier lifecycle rows touch only instance storage. This includes admin
@@ -223,13 +223,13 @@ Each active stream touches the following storage entries:
 
 Assuming an average 5-second ledger close (`17,280` ledgers/day, `~6,307,200` ledgers/year):
 
-1. **Bump frequency for an idle stream:** A `Stream(u64)` entry has a 90-day TTL (`1,555,200` ledgers). Keeping an idle stream alive for 1 full year (`365` days) via permissionless `extend_stream(stream_id)` requires:
+1. **Bump frequency for an idle stream:** A `Stream(u64)` entry has a 90-day TTL (`1,555,200` ledgers). Keeping an idle stream alive for 1 full year (`365` days) via permissionless `bump_stream_ttl(stream_id)` requires:
    $$\lceil 365 / 90 \rceil = 5 \text{ TTL extensions (or } \approx 4.06 \text{ full 90-day periods/year)}$$
 2. **Rent bytes × ledgers:** For a ~240-byte persistent `Stream(u64)` entry extended by `1,555,200` ledgers per bump:
    - Per 90-day bump: `240 bytes × 1,555,200 ledgers ≈ 373.2 million byte-ledgers`
    - Per year (4.06 periods): `~1.515 billion byte-ledgers/year`
 3. **Fee estimate:** Under Soroban persistent storage rent pricing (~2,100 stroops per KB per 1,000,000 ledgers for rent + transaction inclusion base fee of ~100 stroops + read/write resource fee of ~0.005–0.02 XLM per tx):
    - Persistent rent for 240 bytes over 1 year (`6,307,200` ledgers): `0.24 KB × 6.307 × 2,100 ≈ 3,179 stroops` (`~0.00032 XLM`)
-   - Transaction execution & inclusion fees across 4–5 `extend_stream` calls/year (`~0.01 XLM` each): `~0.04–0.05 XLM/year` per idle stream.
+   - Transaction execution & inclusion fees across 4–5 `bump_stream_ttl` calls/year (`~0.01 XLM` each): `~0.04–0.05 XLM/year` per idle stream.
    - **Active streams** incur zero separate keep-alive transactions because `withdraw`, `top_up`, and `modify_rate` refresh `Stream(u64)` automatically.
 
