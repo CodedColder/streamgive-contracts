@@ -60,6 +60,21 @@ stellar contract invoke --id "$REGISTRY_ID" --source "$ADMIN" --network "$NETWOR
   -- approve_ngo --approver "$ADMIN_ADDRESS" --ngo_owner "$NGO_ADDRESS"
 ```
 
+## Pause or resume NGO registrations
+
+Only the registry admin signs these calls. Pausing blocks new `register` calls
+while all other registry operations continue to work. Registrations must be
+paused before `resume_registrations` is called; resuming reopens new
+applications.
+
+```sh
+stellar contract invoke --id "$REGISTRY_ID" --source "$ADMIN" --network "$NETWORK" \
+  -- pause_registrations
+
+stellar contract invoke --id "$REGISTRY_ID" --source "$ADMIN" --network "$NETWORK" \
+  -- resume_registrations
+```
+
 ## Create a stream
 
 The donor identity signs and funds the stream. `deposit` is in the token's
