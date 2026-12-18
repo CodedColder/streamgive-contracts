@@ -93,7 +93,7 @@ keep-alive, continues to work. The table below lists every public entry point.
 | `pause` | **Rejected** when already paused — `AlreadyPaused` |
 | `unpause` | **Works** — admin auth; lifts the pause |
 | `renounce_admin` | **Works** — admin auth; no pause gate |
-| `extend_stream` | **Works** — permissionless TTL bump; no pause gate |
+| `bump_stream_ttl` | **Works** — permissionless TTL bump; no pause gate |
 | `init`, `__constructor` | **Works** during setup; neither has a pause gate (the vault cannot be paused before it is initialised) |
 | `propose_admin`, `accept_admin`, `cancel_admin_proposal` | **Work** — admin handshake is not paused |
 | `set_treasury`, `clear_treasury`, `set_fee_bps`, `set_token_fee_bps`, `clear_token_fee_bps` | **Work** — admin-gated configuration; no pause gate |
@@ -139,16 +139,16 @@ Archived entries cannot be read or modified by normal contract calls (`get_strea
 transaction is submitted and network restoration fees are paid. Long-running streams
 with low drip rates or infrequent withdrawals are especially at risk if left untouched.
 
-### Keep-alive entry points (`extend_stream` & `touch_ngo`)
+### Keep-alive entry points (`bump_stream_ttl` & `bump_ngo_ttl`)
 
 To protect idle entries from archival without moving funds, modifying balances, or
 requiring admin credentials, both contracts provide permissionless keep-alive entry
 points that anyone (donors, NGOs, keeper bots, or indexers) can invoke:
 
-- **`donation-vault::extend_stream(stream_id)`**: Extends the persistent storage
+- **`donation-vault::bump_stream_ttl(stream_id)`**: Extends the persistent storage
   TTL of `DataKey::Stream(stream_id)` back to 90 days. Can be called at any time,
   requires no authorization, and remains accessible even while the vault is paused.
-- **`ngo-registry::touch_ngo(owner)`**: Refreshes both the registry instance TTL
+- **`ngo-registry::bump_ngo_ttl(owner)`**: Refreshes both the registry instance TTL
   (to 30 days) and the NGO's persistent storage TTL (`DataKey::Ngo(owner)`) back
   to 90 days without altering registration status. Requires no authorization.
 
@@ -294,7 +294,7 @@ facilities that are unavailable on-chain.
 
 Persistent storage is retained per key. A stream that is never touched can
 expire independently of the vault instance, so state-changing calls and the
-permissionless `extend_stream` entry point refresh the specific stream that
+permissionless `bump_stream_ttl` entry point refresh the specific stream that
 needs to remain available.
 
 ### What is the cancelled-stream grace period?
@@ -321,7 +321,7 @@ currently allocated up to code 41. See [docs/UPGRADE_POLICY.md](docs/UPGRADE_POL
 | --- | --- | --- | --- |
 | 1 | `AlreadyInitialized` | `init` already created an admin. | `init` |
 | 2 | `NotInitialized` | No admin is stored. | `admin`, `propose_admin`, `cancel_admin_proposal`, `pause`, `unpause`, `set_treasury`, `clear_treasury`, `set_fee_bps`, `set_token_fee_bps`, `clear_token_fee_bps`, `set_min_deposit`, `set_cancel_grace_ledgers`, `set_max_streams_per_donor`, `set_min_duration`, `set_registry`, `renounce_admin`, `rescue_stream`, `upgrade`, `set_upgrade_delay`, `propose_upgrade`, `execute_upgrade`, `cancel_upgrade`, `sweep_surplus` |
-| 3 | `StreamNotFound` | No stream exists for the id. | `get_stream`, `pending_accrual`, `pending_payout`, `pending_refund`, `depletion_time`, `extend_stream`, `withdraw`, `withdraw_batch`, `withdraw_all`, `cancel_stream`, `cancel_streams`, `rescue_stream`, `top_up`, `modify_rate`, `transfer_stream` |
+| 3 | `StreamNotFound` | No stream exists for the id. | `get_stream`, `pending_accrual`, `pending_payout`, `pending_refund`, `depletion_time`, `bump_stream_ttl`, `withdraw`, `withdraw_batch`, `withdraw_all`, `cancel_stream`, `cancel_streams`, `rescue_stream`, `top_up`, `modify_rate`, `transfer_stream` |
 | 4 | `InvalidAmount` | A deposit, rate, top-up, rate change, minimum deposit, or sweep amount was zero/negative (or a fee would swallow the first payout). | `create_stream`, `create_stream_with_start`, `create_stream_with_memo`, `top_up`, `modify_rate`, `set_min_deposit`, `sweep_surplus` |
 | 5 | `NothingToWithdraw` | The stream accrued nothing since its last checkpoint. | `withdraw` |
 | 6 | `ContractPaused` | The admin paused the vault; see [Pausing](#pausing). | `create_stream`, `create_stream_with_start`, `create_stream_with_memo`, `withdraw`, `withdraw_batch`, `withdraw_all`, `top_up`, `modify_rate`, `transfer_stream`, `sweep_surplus`, `sweep_surplus_to` |
@@ -377,7 +377,7 @@ key.
 | 1 | `AlreadyInitialized` | `init` already created an admin. | `init` |
 | 2 | `NotInitialized` | No admin is stored. | `admin`, `propose_admin`, `cancel_admin_proposal`, `approve_ngo`, `batch_approve`, `reject_ngo`, `revoke_ngo`, `add_approver`, `remove_approver`, `set_verify_period`, `renew_ngo`, `upgrade` |
 | 3 | `AlreadyRegistered` | The owner already has a registry entry. | `register` |
-| 4 | `NotRegistered` | No entry exists for the owner. | `unregister`, `update_name`, `set_metadata_uri`, `get_ngo`, `approve_ngo`, `batch_approve`, `reject_ngo`, `revoke_ngo`, `renew_ngo`, `touch_ngo` |
+| 4 | `NotRegistered` | No entry exists for the owner. | `unregister`, `update_name`, `set_metadata_uri`, `get_ngo`, `approve_ngo`, `batch_approve`, `reject_ngo`, `revoke_ngo`, `renew_ngo`, `bump_ngo_ttl` |
 | 5 | `AlreadyVerified` | The action is not allowed once an NGO is verified: unregister, rename, reject, or approve again. | `unregister`, `update_name`, `approve_ngo`, `batch_approve`, `reject_ngo` |
 | 6 | `NameTooLong` | Name exceeds 200 bytes. | `register`, `update_name` |
 | 7 | `NotVerified` | `revoke_ngo` or `renew_ngo` called on an NGO that is not verified. | `revoke_ngo`, `renew_ngo` |

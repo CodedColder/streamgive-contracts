@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+//! Shared data types used across the StreamGive contracts.
 #![no_std]
 use soroban_sdk::{contracttype, Address, String};
 
@@ -8,8 +9,11 @@ use soroban_sdk::{contracttype, Address, String};
 #[contracttype]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ngo {
+    /// The address that registered and owns this NGO record.
     pub owner: Address,
+    /// Human-readable display name of the NGO.
     pub name: String,
+    /// Whether the NGO is currently marked as verified.
     pub verified: bool,
     /// Optional owner-supplied reference to off-chain metadata (a website,
     /// description, or logo). `None` until the owner calls `set_metadata_uri`.
