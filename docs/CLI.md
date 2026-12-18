@@ -139,6 +139,25 @@ argument names for your installed CLI version, append `--help` after its name,
 for example `-- set_fee_bps --help`. For simulation without submitting, add
 `--send=no` before `--`.
 
+## Set per-token fees
+
+Only the vault admin signs `set_token_fee_bps` and `clear_token_fee_bps`. The
+override is in basis points, capped at 1,000, and a non-zero value requires a
+configured treasury. Clearing it makes `$TOKEN_ID` fall back to the global
+fee. `token_fee_bps` is a read-only view of the effective fee and requires no
+signature; `--send=no` simulates it without submitting a transaction.
+
+```sh
+stellar contract invoke --id "$VAULT_ID" --source "$ADMIN" --network "$NETWORK" \
+  -- set_token_fee_bps --token "$TOKEN_ID" --fee_bps 100
+
+stellar contract invoke --id "$VAULT_ID" --source "$ADMIN" --network "$NETWORK" \
+  -- clear_token_fee_bps --token "$TOKEN_ID"
+
+stellar contract invoke --id "$VAULT_ID" --source "$DONOR" --network "$NETWORK" --send=no \
+  -- token_fee_bps --token "$TOKEN_ID"
+```
+
 ## Set stream limits
 
 Only the vault admin can set these limits. They are off until configured:
