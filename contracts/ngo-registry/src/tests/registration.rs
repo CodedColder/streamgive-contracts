@@ -7,7 +7,7 @@ use super::helpers::*;
 use crate::*;
 use soroban_sdk::testutils::storage::Persistent as _;
 use soroban_sdk::testutils::{
-    Address as _, AuthorizedFunction, Events as _, MockAuth, MockAuthInvoke,
+    Address as _, AuthorizedFunction, Events as _, Ledger, MockAuth, MockAuthInvoke,
 };
 use soroban_sdk::{symbol_short, vec, IntoVal, Symbol, Val, Vec};
 
@@ -1028,6 +1028,35 @@ fn bump_ngo_ttl_bumps_instance_and_ngo_ttl() {
     client.bump_ngo_ttl(&owner);
 
     assert_ttls_bumped(&env, &client, &owner);
+}
+
+#[test]
+fn bump_ngo_ttl_keeps_entry_alive_past_original_expiry() {
+    let (env, client, _admin) = setup();
+    let owner = Address::generate(&env);
+    let name = name_of(&env, "Red Cross");
+    client.register(&owner, &name);
+
+    // Move close to the end of the entry's original 90-day TTL (past the
+    // 89-day bump threshold), then refresh it through the permissionless
+    // keep-alive entry point.
+    env.ledger()
+        .with_mut(|l| l.sequence_number += NGO_LIFETIME_THRESHOLD);
+    client.bump_ngo_ttl(&owner);
+
+    // Cross the original expiry ledger: the entry is still live with the
+    // lifetime the bump granted rather than having been archived.
+    env.ledger()
+        .with_mut(|l| l.sequence_number += 2 * DAY_IN_LEDGERS);
+    assert_eq!(
+        ngo_ttl(&env, &client, &owner),
+        NGO_BUMP_AMOUNT - 2 * DAY_IN_LEDGERS
+    );
+
+    // The entry and its name claim are still readable past the original expiry.
+    let ngo = client.get_ngo(&owner);
+    assert_eq!(ngo.name, name);
+    assert_eq!(client.owner_by_name(&name), Some(owner));
 }
 
 // ── Metadata URI ──────────────────────────────────────────────────────────────

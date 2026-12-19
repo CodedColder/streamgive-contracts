@@ -12,6 +12,14 @@ This project does not yet follow a formal versioning scheme — each contract's
 
 ### Fixed
 
+- `donation-vault`: `reduce_balance` now returns distinct, append-only errors
+  instead of `InvalidAmount` when the stream is no longer active after settlement
+  (`Error::StreamNotActive`, code 47) or when the requested amount equals or
+  exceeds the settled balance (`Error::AmountTooLarge`, code 48). Both are
+  documented in the README error table and covered by tests. See issue #642.
+- `donation-vault`: `set_memo` now returns early without writing the stream or
+  emitting `memoset` when the new memo equals the current one, matching
+  `set_categories` and `set_country_code`. See issue #643.
 - `ngo-registry`: restore the build. Merges had dropped the definitions behind the
   timelocked upgrade, owner transfer, category tags and unique names; they are back,
   with the error codes that collided on 16 renumbered after `RegistrationsPaused`:
@@ -54,6 +62,12 @@ This project does not yet follow a formal versioning scheme — each contract's
 
 ### Added
 
+- `ngo-registry`: regression test proving the permissionless `bump_ngo_ttl`
+  keep-alive keeps an NGO entry and its name claim alive and readable past the
+  entry's original 90-day expiry. See issue #644.
+- `donation-vault`: regression test proving `bump_stream_ttl` requires no
+  authorization and keeps a stream readable past its original 90-day lifetime.
+  See issue #645.
 - `donation-vault`: root `examples/donation_walkthrough.rs`, an end-to-end
   commented walkthrough that registers and approves an NGO, creates a stream,
   advances ledger time, withdraws, and cancels. See issue #471.

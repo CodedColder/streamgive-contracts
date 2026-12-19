@@ -913,6 +913,10 @@ pub enum Error {
     /// above the admin-configured per-token cap. See `set_token_cap` and
     /// issue #437.
     TokenCapExceeded = 46,
+    /// `reduce_balance`: stream is no longer active after settlement (#642).
+    StreamNotActive = 47,
+    /// `reduce_balance`: amount is at or above the settled balance (#642).
+    AmountTooLarge = 48,
     // Error numbers are append-only: never renumber, reuse, or remove a
     // variant. New errors take the next unused number. See
     // docs/UPGRADE_POLICY.md.
@@ -3947,7 +3951,7 @@ impl DonationVault {
     /// gated. Accepts any memo up to `MAX_MEMO_BYTES`, including an empty one
     /// to clear the tag, and rejects a cancelled stream with
     /// `Error::StreamCancelled`. Publishes the old and new memo on the
-    /// `memoset` event.
+    /// `memoset` event. Re-setting the current memo is a no-op (no event).
     ///
     /// # Examples
     ///
@@ -3987,6 +3991,12 @@ impl DonationVault {
         // past `MAX_MEMO_BYTES` rather than store only part of it.
         if memo.len() > MAX_MEMO_BYTES {
             return Err(Error::MemoTooLong);
+        }
+
+        // A no-op update must not rewrite the stream or emit `memoset`;
+        // indexers would otherwise record a change that never happened.
+        if stream.memo == memo {
+            return Ok(());
         }
 
         let old_memo = stream.memo.clone();
@@ -4865,6 +4875,10 @@ impl DonationVault {
 
     /// Return unspent balance to the donor while keeping the stream active.
     /// Accrued funds are paid to the NGO before the reduction is applied.
+    ///
+    /// Returns `StreamNotActive` if settlement leaves the stream inactive and
+    /// `AmountTooLarge` if `amount` is at or above the settled balance. See
+    /// README for the full error set.
     pub fn reduce_balance(env: Env, stream_id: u64, amount: i128) -> Result<(), Error> {
         require_not_paused(&env)?;
         if amount <= 0 {
@@ -4882,8 +4896,11 @@ impl DonationVault {
 
         let now = env.ledger().timestamp();
         settle_core(&env, &mut stream, now)?;
-        if stream.status != StreamStatus::Active || amount >= stream.balance {
-            return Err(Error::InvalidAmount);
+        if stream.status != StreamStatus::Active {
+            return Err(Error::StreamNotActive);
+        }
+        if amount >= stream.balance {
+            return Err(Error::AmountTooLarge);
         }
         let remaining_balance = stream
             .balance
