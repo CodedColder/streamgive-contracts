@@ -2163,6 +2163,69 @@ fn top_up_checks_the_amount_before_the_stream_id() {
 }
 
 #[test]
+fn reduce_balance_rejects_an_inactive_stream_with_stream_not_active() {
+    let s = setup();
+    s.token_admin.mint(&s.donor, &1_000);
+    let stream_id = s
+        .client
+        .create_stream(&s.donor, &s.ngo, &s.token.address, &1_000, &10);
+
+    // Let the stream accrue its entire balance so settling it during
+    // reduce_balance drains it and marks it Drained.
+    s.env.ledger().with_mut(|l| l.timestamp += 100);
+
+    assert_eq!(
+        s.client.try_reduce_balance(&stream_id, &1),
+        Err(Ok(Error::StreamNotActive))
+    );
+
+    // The failed call is a no-op: no funds moved and the stream was not
+    // partially modified.
+    let stream = s.client.get_stream(&stream_id);
+    assert_eq!(stream.balance, 1_000);
+    assert_eq!(stream.status, StreamStatus::Active);
+    assert_eq!(s.token.balance(&s.donor), 0);
+}
+
+#[test]
+fn reduce_balance_rejects_amount_equal_to_or_above_the_balance() {
+    let s = setup();
+    s.token_admin.mint(&s.donor, &1_000);
+    let stream_id = s
+        .client
+        .create_stream(&s.donor, &s.ngo, &s.token.address, &1_000, &10);
+
+    assert_eq!(
+        s.client.try_reduce_balance(&stream_id, &1_000),
+        Err(Ok(Error::AmountTooLarge))
+    );
+    assert_eq!(
+        s.client.try_reduce_balance(&stream_id, &1_001),
+        Err(Ok(Error::AmountTooLarge))
+    );
+
+    // Non-positive amounts remain InvalidAmount, distinct from too-large.
+    assert_eq!(
+        s.client.try_reduce_balance(&stream_id, &0),
+        Err(Ok(Error::InvalidAmount))
+    );
+    assert_eq!(
+        s.client.try_reduce_balance(&stream_id, &-10),
+        Err(Ok(Error::InvalidAmount))
+    );
+
+    assert_eq!(s.client.get_stream(&stream_id).balance, 1_000);
+    assert_eq!(s.token.balance(&s.donor), 0);
+}
+
+#[test]
+fn reduce_balance_error_codes_are_distinct_and_append_only() {
+    // Clients tell the cases apart by number, so these must never change.
+    assert_eq!(Error::StreamNotActive as u32, 47);
+    assert_eq!(Error::AmountTooLarge as u32, 48);
+}
+
+#[test]
 fn top_up_rejects_below_minimum_deposit() {
     let s = setup();
     s.token_admin.mint(&s.donor, &1_500);
@@ -2705,6 +2768,38 @@ fn bump_stream_ttl_on_cancelled_stream_still_bumps_ttl() {
     s.client.bump_stream_ttl(&stream_id);
 
     assert_eq!(stream_ttl(&s, stream_id), STREAM_BUMP_AMOUNT);
+}
+
+#[test]
+fn bump_stream_ttl_keeps_stream_readable_past_original_lifetime() {
+    let s = setup();
+    let stream_id = create_ttl_test_stream(&s);
+
+    // Move close to the end of the stream's original 90-day TTL (past the
+    // 89-day bump threshold), then refresh it through the permissionless
+    // keep-alive entry point.
+    s.env
+        .ledger()
+        .with_mut(|l| l.sequence_number += STREAM_LIFETIME_THRESHOLD);
+    s.client.bump_stream_ttl(&stream_id);
+    assert!(
+        s.env.auths().is_empty(),
+        "bump_stream_ttl must not require authorization"
+    );
+
+    // Cross the original expiry: the entry stays live with the lifetime the
+    // bump granted instead of expiring at the original 90-day mark.
+    s.env
+        .ledger()
+        .with_mut(|l| l.sequence_number += 2 * DAY_IN_LEDGERS);
+    assert_eq!(
+        stream_ttl(&s, stream_id),
+        STREAM_BUMP_AMOUNT - 2 * DAY_IN_LEDGERS
+    );
+
+    let stream = s.client.get_stream(&stream_id);
+    assert_eq!(stream.balance, 1_000);
+    assert_eq!(stream.status, StreamStatus::Active);
 }
 
 #[test]
@@ -9777,6 +9872,35 @@ fn set_memo_rejects_a_cancelled_stream() {
         Err(Ok(Error::StreamCancelled))
     );
     assert_eq!(s.client.get_stream(&stream_id).memo, memo);
+}
+
+#[test]
+fn set_memo_no_event_when_memo_is_unchanged() {
+    let s = setup();
+    s.token_admin.mint(&s.donor, &2_000);
+
+    let memo = Bytes::from_array(&s.env, b"campaign-42");
+    let stream_id =
+        s.client
+            .create_stream_with_memo(&s.donor, &s.ngo, &s.token.address, &1_000, &10, &memo);
+
+    // Writing the same memo must be a no-op: no `memoset` event is emitted.
+    s.client.set_memo(&stream_id, &memo);
+    assert_eq!(s.env.events().all().events().len(), 0);
+    assert_eq!(s.client.get_stream(&stream_id).memo, memo);
+
+    // Clearing an already-empty memo is likewise a no-op.
+    let empty_stream = s
+        .client
+        .create_stream(&s.donor, &s.ngo, &s.token.address, &1_000, &10);
+    s.client.set_memo(&empty_stream, &Bytes::new(&s.env));
+    assert_eq!(s.env.events().all().events().len(), 0);
+
+    // A real change still writes the stream and publishes the event.
+    let renamed = Bytes::from_array(&s.env, b"campaign-43");
+    s.client.set_memo(&stream_id, &renamed);
+    assert_eq!(count_events_with_topic(&s.env, symbol_short!("memoset")), 1);
+    assert_eq!(s.client.get_stream(&stream_id).memo, renamed);
 }
 
 #[test]
