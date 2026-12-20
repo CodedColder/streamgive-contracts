@@ -17,14 +17,19 @@ export ADMIN=admin-testnet
 export DONOR=donor-testnet
 export NGO=ngo-testnet
 export TREASURY=treasury-testnet
+export APPROVER=approver-testnet
+export NEW_ADMIN=new-admin-testnet
 export VAULT_ID="REPLACE_WITH_DONATION_VAULT_CONTRACT_ID"
 export REGISTRY_ID="REPLACE_WITH_NGO_REGISTRY_CONTRACT_ID"
 export TOKEN_ID="REPLACE_WITH_TOKEN_CONTRACT_ID"
+export NEW_WASM_HASH="REPLACE_WITH_NEW_WASM_HASH"
 
 export ADMIN_ADDRESS="$(stellar keys address "$ADMIN")"
 export DONOR_ADDRESS="$(stellar keys address "$DONOR")"
 export NGO_ADDRESS="$(stellar keys address "$NGO")"
 export TREASURY_ADDRESS="$(stellar keys address "$TREASURY")"
+export APPROVER_ADDRESS="$(stellar keys address "$APPROVER")"
+export NEW_ADMIN_ADDRESS="$(stellar keys address "$NEW_ADMIN")"
 ```
 
 `--source` names a local Stellar CLI identity that can sign the required
@@ -33,6 +38,10 @@ should be explicit `G...` addresses. Contract arguments such as `--registry`
 and `--token` use `C...` contract IDs. Replace the `REPLACE_WITH_...` values
 above with the contract IDs from your testnet deployment before running the
 commands.
+
+`NEW_WASM_HASH` is the 64-character hex Wasm hash of a replacement contract
+build, as returned by `stellar contract upload` or computed from the release
+`.wasm` file.
 
 ## Initialize
 
@@ -47,6 +56,40 @@ stellar contract invoke --id "$VAULT_ID" --source "$ADMIN" --network "$NETWORK" 
 
 stellar contract invoke --id "$REGISTRY_ID" --source "$ADMIN" --network "$NETWORK" \
   -- init --admin "$ADMIN_ADDRESS"
+```
+
+## Register an NGO
+
+The NGO owner must sign both commands: set `--source` to the owner's identity
+and pass the same address as `--owner`. A fresh entry starts unverified. Names
+must be at most 200 bytes, contain at least one visible character, contain no
+control characters, and remain unique after trimming and ignoring case.
+`update_name` follows the same rules and is rejected once the NGO is verified.
+
+```sh
+stellar contract invoke --id "$REGISTRY_ID" --source "$NGO" --network "$NETWORK" \
+  -- register --owner "$NGO_ADDRESS" --name "Example NGO"
+
+stellar contract invoke --id "$REGISTRY_ID" --source "$NGO" --network "$NETWORK" \
+  -- update_name --owner "$NGO_ADDRESS" --name "Example NGO Updated"
+```
+
+## Manage registry approvers
+
+Only the registry admin can add or remove an approver, so the admin identity
+signs `add_approver` and `remove_approver`. `list_approvers` is a read-only view
+and requires no signature; `--send=no` only simulates the call. The admin can
+always approve NGOs even when it is not in the approver list.
+
+```sh
+stellar contract invoke --id "$REGISTRY_ID" --source "$ADMIN" --network "$NETWORK" \
+  -- add_approver --approver "$APPROVER_ADDRESS"
+
+stellar contract invoke --id "$REGISTRY_ID" --source "$ADMIN" --network "$NETWORK" \
+  -- remove_approver --approver "$APPROVER_ADDRESS"
+
+stellar contract invoke --id "$REGISTRY_ID" --source "$ADMIN" --network "$NETWORK" --send=no \
+  -- list_approvers
 ```
 
 ## Approve a registered NGO

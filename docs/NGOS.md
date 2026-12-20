@@ -36,7 +36,8 @@ You register yourself as the owner of your NGO entry:
 ngo_registry.register(owner, name)
 ```
 
-`owner` signs the transaction. The name can be at most 200 bytes, must contain
+`owner` signs the transaction. The name can be at most 200 bytes (`max_name_len()`
+exposes this limit on-chain), must contain
 at least one visible character, and must not contain control characters. Names
 are unique: you can look up who holds a name with `owner_by_name(name)`.
 

@@ -74,7 +74,7 @@ fn full_lifecycle_create_accrue_withdraw_cancel() {
     let stream = s.client.get_stream(&stream_id);
     assert_eq!(stream.balance, 0);
     assert_eq!(stream.rate, 0);
-    assert!(stream.cancelled);
+    assert_eq!(stream.status, StreamStatus::Cancelled);
 }
 
 #[test]
@@ -164,7 +164,7 @@ fn reduce_balance_settles_and_refunds_donor_without_closing_stream() {
     assert_eq!(stream.balance, 600);
     assert_eq!(stream.withdrawn, 100);
     assert_eq!(stream.status, StreamStatus::Active);
-    assert!(!stream.cancelled);
+    assert!(!stream.is_cancelled());
     assert_eq!(s.token.balance(&s.donor), 300);
     assert_eq!(s.token.balance(&s.ngo), 100);
     assert_eq!(
@@ -236,7 +236,6 @@ fn create_stream_stores_every_field() {
             last_update: 12_345,
             memo: Bytes::new(&s.env),
             status: StreamStatus::Active,
-            cancelled: false,
         }
     );
 }
@@ -424,7 +423,7 @@ fn withdraw_and_cancel_on_fully_drained_stream_are_no_ops() {
     let stream = s.client.get_stream(&stream_id);
     assert_eq!(stream.balance, 0);
     assert_eq!(stream.withdrawn, 1_000);
-    assert!(!stream.cancelled);
+    assert_eq!(stream.status, StreamStatus::Drained);
     assert_eq!(stream.rate, 10);
 
     s.env.ledger().with_mut(|l| l.timestamp += 50);
@@ -441,7 +440,7 @@ fn withdraw_and_cancel_on_fully_drained_stream_are_no_ops() {
     assert_eq!(stream.balance, 0);
     assert_eq!(stream.rate, 0);
     assert_eq!(stream.withdrawn, 1_000);
-    assert!(stream.cancelled);
+    assert_eq!(stream.status, StreamStatus::Cancelled);
 }
 
 #[test]
@@ -474,7 +473,7 @@ fn cancel_stream_twice_is_harmless() {
     assert_eq!(stream_after.balance, 0);
     assert_eq!(stream_after.rate, 0);
     assert_eq!(stream_after.withdrawn, 500);
-    assert!(stream_after.cancelled);
+    assert_eq!(stream_after.status, StreamStatus::Cancelled);
     assert_eq!(stream_after.last_update, last_update_before_second_cancel);
 }
 
@@ -1002,38 +1001,38 @@ fn modify_rate_bumps_instance_and_stream_ttl() {
 }
 
 #[test]
-fn extend_stream_bumps_stream_ttl() {
+fn bump_stream_ttl_bumps_stream_ttl() {
     let s = setup();
     let stream_id = create_ttl_test_stream(&s);
     age_past_thresholds(&s, Some(stream_id));
 
-    s.client.extend_stream(&stream_id);
+    s.client.bump_stream_ttl(&stream_id);
 
     assert_eq!(stream_ttl(&s, stream_id), STREAM_BUMP_AMOUNT);
 }
 
 #[test]
-fn extend_stream_on_cancelled_stream_still_bumps_ttl() {
+fn bump_stream_ttl_on_cancelled_stream_still_bumps_ttl() {
     let s = setup();
     let stream_id = create_ttl_test_stream(&s);
 
     s.client.cancel_stream(&stream_id);
     age_past_thresholds(&s, Some(stream_id));
 
-    s.client.extend_stream(&stream_id);
+    s.client.bump_stream_ttl(&stream_id);
 
     assert_eq!(stream_ttl(&s, stream_id), STREAM_BUMP_AMOUNT);
 }
 
 #[test]
-fn extend_stream_requires_no_auth() {
+fn bump_stream_ttl_requires_no_auth() {
     let s = setup();
     s.token_admin.mint(&s.donor, &1_000);
     let stream_id = s
         .client
         .create_stream(&s.donor, &s.ngo, &s.token.address, &1_000, &10);
 
-    s.client.extend_stream(&stream_id);
+    s.client.bump_stream_ttl(&stream_id);
 
     assert!(s.env.auths().is_empty());
 }
@@ -1267,7 +1266,7 @@ fn modify_rate_and_top_up_on_a_drained_stream() {
     let drained = s.client.get_stream(&stream_id);
     assert_eq!(drained.balance, 0);
     assert_eq!(drained.status, StreamStatus::Drained);
-    assert!(!drained.cancelled);
+    assert!(!drained.is_cancelled());
 
     let modify = s.client.try_modify_rate(&stream_id, &20);
     assert_eq!(modify, Ok(Ok(())));
@@ -1303,7 +1302,7 @@ fn settle_marks_stream_drained_when_balance_reaches_zero() {
     assert_eq!(stream.balance, 0);
     assert_eq!(stream.rate, 20);
     assert_eq!(stream.status, StreamStatus::Drained);
-    assert!(!stream.cancelled);
+    assert!(!stream.is_cancelled());
 
     assert_eq!(s.token.balance(&s.ngo), 1_000);
 
@@ -1535,7 +1534,7 @@ fn transfer_stream_settles_accrual_to_old_ngo_and_points_at_new_ngo() {
     assert_eq!(stream.balance, 500);
     assert_eq!(stream.withdrawn, 500);
     assert_eq!(stream.rate, 10);
-    assert!(!stream.cancelled);
+    assert!(!stream.is_cancelled());
 
     s.env.ledger().with_mut(|l| l.timestamp += 20);
     assert_eq!(s.client.withdraw(&stream_id), 200);
@@ -1933,7 +1932,10 @@ fn cancel_before_cliff_refunds_whole_deposit() {
     assert_eq!(refund, 1_000);
     assert_eq!(s.token.balance(&s.donor), 1_000);
     assert_eq!(s.token.balance(&s.ngo), 0);
-    assert!(s.client.get_stream(&stream_id).cancelled);
+    assert_eq!(
+        s.client.get_stream(&stream_id).status,
+        StreamStatus::Cancelled
+    );
 }
 
 #[test]
@@ -2575,9 +2577,8 @@ fn withdraw_fails_for_non_ngo_caller() {
 
 // ── Storage layout ────────────────────────────────────────────────────────────
 
-const STREAM_FIELDS: [&str; 12] = [
+const STREAM_FIELDS: [&str; 11] = [
     "balance",
-    "cancelled",
     "created_at",
     "donor",
     "last_update",
@@ -2608,7 +2609,6 @@ fn stream_storage_layout_is_pinned() {
         last_update: 1,
         memo: Bytes::new(&s.env),
         status: StreamStatus::Active,
-        cancelled: false,
     };
 
     let val: Val = stream.into_val(&s.env);
