@@ -304,6 +304,16 @@ Emitted when an NGO sets or updates its category bitmask. Each set bit correspon
 | Topics | `("catset", owner: Address)` |
 | Data | `categories: u32` |
 
+### `cntrycode`
+
+Emitted by `set_country_code` when a registered NGO sets or clears its ISO
+3166-1 alpha-2 country code.
+
+| | |
+|---|---|
+| Topics | `("cntrycode", owner: Address)` |
+| Data | `country_code: Option<String>` |
+
 ## `donation-vault`
 
 ### `init`
@@ -828,3 +838,33 @@ again from the resume time; time spent paused does not accrue.
 |---|---|
 | Topics | `("strmresume", stream_id: u64)` |
 | Data | `()` (no payload) |
+
+### `maxdep`
+
+Emitted by `set_max_deposit` when the admin configures the maximum deposit per
+stream.
+
+| | |
+|---|---|
+| Topics | `("maxdep",)` |
+| Data | `max_deposit: i128` |
+
+### `maxdepclr`
+
+Emitted by `clear_max_deposit` when the admin clears the maximum deposit per
+stream limit.
+
+| | |
+|---|---|
+| Topics | `("maxdepclr",)` |
+| Data | `()` (no payload) |
+
+### `reduce`
+
+Emitted by `reduce_balance` when a donor reduces a stream's unspent balance
+without closing the stream.
+
+| | |
+|---|---|
+| Topics | `("reduce", stream_id: u64)` |
+| Data | `(amount: i128, remaining_balance: i128)` |
