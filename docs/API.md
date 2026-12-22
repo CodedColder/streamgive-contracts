@@ -22,11 +22,14 @@ abort the invocation.
 | `accept_admin` | none / `Result<(), Error>` | pending admin | `NotInitialized`, `NoPendingAdmin` | `acptadmin` |
 | `cancel_admin_proposal` | none / `Result<(), Error>` | admin | `NotInitialized`, `NoPendingAdmin`, `AdminRenounced` | `canceladm` |
 | `get_stream` | `stream_id: u64` / `Result<Stream, Error>` | none | `StreamNotFound` | — |
+| `has_stream` | `stream_id: u64` / `bool` | none | — | — |
 | `get_streams` | `ids: Vec<u64>` / `Result<Vec<Option<Stream>>, Error>` | none | `BatchLimitExceeded` | — |
 | `streams_by_donor` | `donor: Address` / `Vec<u64>` | none | — | — |
 | `donor_stream_count` | `donor: Address` / `u64` | none | — | — |
+| `remaining_stream_slots` | `donor: Address` / `u64` | none | — | — |
 | `donor_totals` | `donor: Address, token: Address` / `Result<DonorTotals, Error>` (committed, gross withdrawn) | none | `ArithmeticOverflow` | — |
 | `streams_by_ngo` | `ngo: Address, start: u32, limit: u32` / `Vec<u64>` | none | — | — |
+| `ngo_stream_count` | `ngo: Address` / `u64` | none | — | — |
 | `active_streams_by_ngo` | `ngo: Address, start: u32, limit: u32` / `ActiveStreamsPage` | none | — | — |
 | `stream_count` | none / `u64` | none | — | — |
 | `pending_accrual` | `stream_id: u64` / `Result<i128, Error>` | none | `StreamNotFound` | — |
@@ -47,6 +50,8 @@ abort the invocation.
 | `set_token_fee_bps` | `token: Address, fee_bps: u32` / `Result<(), Error>` | admin | `FeeTooHigh`, `AdminRenounced` | `tokfeeset` |
 | `clear_token_fee_bps` | `token: Address` / `Result<(), Error>` | admin | `AdminRenounced` | `tokfeeclr` |
 | `token_fee_bps` | `token: Address` / `u32` | none | — | — |
+| `has_token_fee_override` | `token: Address` / `bool` | none | — | — |
+| `batch_limits` | none / `BatchLimits` (max batch get, withdraw, cancel and page sizes) | none | — | — |
 | `allowed_tokens` | none / `Vec<Address>` | none | — | — |
 | `set_min_deposit` | `min_deposit: i128` / `Result<(), Error>` | admin | `InvalidAmount`, `AdminRenounced` | `mindep` |
 | `min_deposit` | none / `i128` | none | — | — |
@@ -71,6 +76,7 @@ abort the invocation.
 | `create_stream_with_start` | above plus `start: u64` / `Result<u64, Error>` | donor | above plus `StartTooFar` | `created` |
 | `create_stream_with_memo` | above plus `memo: Bytes` / `Result<u64, Error>` | donor | above plus `MemoTooLong` | `created` |
 | `preview_stream` | `token: Address, deposit: i128, rate: i128` / `StreamPreview` | none | — (returns `error: Option<u32>` in `StreamPreview`) | — |
+| `set_memo` | `stream_id: u64, memo: Bytes` / `Result<(), Error>` | donor | `StreamNotFound`, `StreamCancelled`, `MemoTooLong` | `memoset` |
 | `pause_stream` | `stream_id: u64` / `Result<i128, Error>` | donor | `StreamNotFound`, `StreamAlreadyPaused`, `StreamCancelled` | `streampause`, `drained` when applicable |
 | `resume_stream` | `stream_id: u64` / `Result<(), Error>` | donor | `StreamNotFound`, `StreamNotPaused`, `StreamCancelled` | `streamresume` |
 | `withdraw` | `stream_id: u64` / `Result<i128, Error>` | NGO / payout authorizer | `StreamNotFound`, `NothingToWithdraw`, `ContractPaused`, `StreamPaused`, `StreamCancelled` | `withdraw`, `drained` |
@@ -80,7 +86,7 @@ abort the invocation.
 | `cancel_streams` | `stream_ids: Vec<u64>` / `Result<Vec<i128>, Error>` | donor (all streams must share one donor) | `BatchLimitExceeded`, `DuplicateStreamId`, `StreamNotFound`, `NotStreamOwner`, `StreamCancelled` | one `cancel` per stream |
 | `rescue_stream` | `stream_id: u64` / `Result<i128, Error>` | admin, vault paused | `NotPaused`, `StreamNotFound`, `StreamCancelled`, `AdminRenounced` | `rescue` |
 | `top_up` | `stream_id: u64, amount: i128` / `Result<(), Error>` | donor | `InvalidAmount`, `StreamNotFound`, `StreamCancelled`, `ContractPaused`, `ArithmeticOverflow` | `topup` |
-| `reduce_balance` | `stream_id: u64, amount: i128` / `Result<(), Error>` | donor | `ContractPaused`, `InvalidAmount`, `StreamNotFound`, `StreamCancelled`, `StreamPaused`, `ArithmeticOverflow`, `StreamTooShort` | `reduce` |
+| `reduce_balance` | `stream_id: u64, amount: i128` / `Result<(), Error>` | donor | `ContractPaused`, `InvalidAmount`, `StreamNotFound`, `StreamCancelled`, `StreamPaused`, `StreamNotActive`, `AmountTooLarge`, `ArithmeticOverflow`, `StreamTooShort` | `reduce` |
 | `modify_rate` | `stream_id: u64, new_rate: i128` / `Result<(), Error>` | donor | `InvalidAmount`, `StreamNotFound`, `StreamCancelled`, `ContractPaused`, `RateTooHigh`, `StreamTooShort` | `ratemod` |
 | `transfer_stream` | `stream_id: u64, new_ngo: Address` / `Result<(), Error>` | donor | `StreamNotFound`, `StreamCancelled`, `ContractPaused`, `NgoNotVerified`, `InvalidNgo` | `transfer`, `drained` when applicable |
 | `upgrade_delay` | none / `u64` | none | — | — |
@@ -94,6 +100,11 @@ abort the invocation.
 | `sweep_surplus` | `token: Address, amount: i128` / `Result<(), Error>` | admin | `NoTreasury`, `SweepExceedsSurplus`, `InvalidAmount`, `AdminRenounced` | `sweep` |
 | `sweep_surplus_to` | `token: Address, amount: i128, destination: Address` / `Result<(), Error>` | admin | `InvalidSweepDestination`, `SweepExceedsSurplus`, `InvalidAmount`, `ContractPaused`, `AdminRenounced` | `sweep` |
 | `upgrade` | `new_wasm_hash: BytesN<32>` / `Result<(), Error>` | admin | `UpgradeTimelockEnabled`, `AdminRenounced` | `upgrade` |
+
+`Stream` carries `status: StreamStatus` and no separate `cancelled` field.
+Cancellation is derived from `status == StreamStatus::Cancelled` (or
+`Stream::is_cancelled()` in Rust). Legacy stream entries are migrated on read to
+`DataKey::StreamV2(u64)`.
 
 ## ngo-registry
 
@@ -114,6 +125,7 @@ returns `NotRegistered`; boolean/list views return empty/false for absent data.
 | `registrations_paused` | none / `bool` | none | — | — |
 | `register` | `owner: Address, name: String` / `Result<(), Error>` | owner | `AlreadyRegistered`, `InvalidName`, `NameTooLong`, `RegistrationsPaused` | `register` |
 | `total_ngos` | none / `u32` | none | — | — |
+| `max_name_len` | none / `u32` | none | — | — |
 | `unregister` | `owner: Address` / `Result<(), Error>` | owner | `NotRegistered`, `AlreadyVerified` | `unregist` |
 | `remove_ngo` | `ngo_owner: Address` / `Result<(), Error>` | admin | `NotRegistered`, `AlreadyVerified` | `removed` |
 | `reject_ngo` | `ngo_owner: Address, reason_code: u32` / `Result<(), Error>` | approver | `NotRegistered`, `AlreadyVerified`, `NotApprover` | `rejected` |
@@ -121,14 +133,19 @@ returns `NotRegistered`; boolean/list views return empty/false for absent data.
 | `remove_approver` | `approver: Address` / `Result<(), Error>` | admin | `NotApprover` | `aprem` |
 | `is_approver` | `addr: Address` / `bool` | none | — | — |
 | `list_approvers` | none / `Vec<Address>` | none | — | — |
+| `approver_count` | none / `u64` | none | — | — |
 | `list_ngos` | `start: u32, limit: u32` / `Vec<Address>` | none | — | — |
 | `list_ngos_page` | `start: u32, limit: u32` / `NgoOwnerPage` | none | — | — |
 | `update_name` | `owner: Address, name: String` / `Result<(), Error>` | owner | `NotRegistered`, `AlreadyVerified`, `InvalidName`, `NameTooLong` | `renamed` |
 | `set_metadata_uri` | `owner: Address, metadata_uri: Option<String>` / `Result<(), Error>` | owner | `NotRegistered`, `MetadataUriTooLong` | `metadata` |
+| `set_country_code` | `owner: Address, code: Option<String>` / `Result<(), Error>` | owner | `InvalidCountryCode`, `NotRegistered` | `cntrycode` |
 | `metadata_uri` | `owner: Address` / `Option<String>` | none | — | — |
 | `set_categories` | `owner: Address, categories: u32` / `Result<(), Error>` | owner | `InvalidCategories`, `NotRegistered`, `AlreadyVerified` | `catset` |
 | `categories` | `owner: Address` / `u32` | none | — | — |
 | `get_ngo` | `owner: Address` / `Result<Ngo, Error>` | none | `NotRegistered` | — |
+| `pending_owner` | `owner: Address` / `Option<Address>` | none | — | — |
+| `is_name_available` | `name: String` / `bool` | none | — | — |
+| `owner_by_name` | `name: String` / `Option<Address>` | none | — | — |
 | `is_verified` | `owner: Address` / `bool` | none | — | — |
 | `verification_status` | `owner: Address` / `VerificationStatus` | none | — | — |
 | `ngo_count` | none / `u64` | none | — | — |

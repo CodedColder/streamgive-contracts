@@ -24,8 +24,11 @@ Key concepts:
   `created_at` (fixed), `start` (the cliff — accrual never runs before it),
   `last_update` (moves on every checkpoint), `memo` (the donor's optional
   tag, at most `MAX_MEMO_BYTES` (32) bytes, empty when none was supplied —
-  issue #341), `status` (`Active`, `Drained`, or `Cancelled`), and
-  `cancelled` (`bool`).
+  issue #341), and `status` (`Active`, `Paused`, `Drained`, or `Cancelled`).
+  Cancellation is derived from `status == StreamStatus::Cancelled`; there is no
+  separate `cancelled` field. Current records live under
+  `DataKey::StreamV2(u64)`, with legacy `DataKey::Stream(u64)` records migrated
+  lazily on first read.
 - Nothing moves between checkpoints: accrual is computed lazily as
   `min(rate × elapsed, balance)` (see `math::accrued`), where `elapsed` is
   measured from `max(last_update, start)`.
@@ -204,7 +207,7 @@ sequenceDiagram
             Vault->>Token: transfer(Vault → Treasury, fee)
         end
     end
-    Vault->>Vault: refund = balance; balance = 0, rate = 0, cancelled = true, status = Cancelled
+    Vault->>Vault: refund = balance; balance = 0, rate = 0, status = Cancelled
     opt refund > 0
         Vault->>Token: transfer(Vault → Donor, refund)
     end
@@ -235,8 +238,8 @@ Notes:
   a treasury is configured; with no treasury the NGO receives the full amount
   (see `pay_ngo`).
 - The stream record is kept (not deleted) after `cancel_stream` and
-  `rescue_stream`, with `balance = 0`, `rate = 0`, `cancelled = true`, and
-  `status = Cancelled`. Calling `cancel_stream` or `rescue_stream` again
+  `rescue_stream`, with `balance = 0`, `rate = 0`, and `status = Cancelled`.
+  Calling `cancel_stream` or `rescue_stream` again
   returns `Error::StreamCancelled`.
 
 ## Fork: batch withdrawal (`withdraw_batch`)
@@ -422,7 +425,7 @@ sequenceDiagram
     opt balance > 0
         Vault->>Token: transfer(Vault → Donor, refund = balance)
     end
-    Vault->>Vault: balance = 0, rate = 0, cancelled = true, status = Cancelled, last_update = now
+    Vault->>Vault: balance = 0, rate = 0, status = Cancelled, last_update = now
     Vault-->>Admin: rescue(stream_id, refund)
     deactivate Vault
 ```
