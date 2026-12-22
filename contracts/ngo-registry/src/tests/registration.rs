@@ -7,6 +7,7 @@
 use super::helpers::*;
 use crate::*;
 use common::{DAY_IN_LEDGERS, INSTANCE_LIFETIME_THRESHOLD};
+use common::test_helpers::VERIFY_PERIOD_SECONDS;
 use soroban_sdk::testutils::storage::Persistent as _;
 use soroban_sdk::testutils::{
     Address as _, AuthorizedFunction, Events as _, Ledger, MockAuth, MockAuthInvoke,
@@ -1999,7 +2000,7 @@ fn ngo_owner_transfer_preserves_all_ngo_metadata() {
         &Some(String::from_str(&env, "https://redcross.org/logo.png")),
     );
     client.set_categories(&old_owner, &(CATEGORY_HEALTH | CATEGORY_HUMANITAR));
-    client.set_verify_period(&1_000);
+    client.set_verify_period(&VERIFY_PERIOD_SECONDS);
     client.approve_ngo(&admin, &old_owner);
     let ngo_before = client.get_ngo(&old_owner);
     assert!(ngo_before.verified_until.is_some());

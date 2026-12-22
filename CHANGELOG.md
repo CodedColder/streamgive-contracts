@@ -65,6 +65,9 @@ This project does not yet follow a formal versioning scheme — each contract's
   from the crate root with unchanged topics, fields, and ordering. See issue #468.
 - Documentation: add a `Limitations and non-goals` section to `README.md` and an
   integrator FAQ at `docs/FAQ.md`. See issues #464 and #465.
+- `donation-vault`: single-stream donor entry points share donor authorization and
+  cancellation checks through `require_stream_donor`, and contract tests use shared
+  named constants for common amounts, rates, durations, and timestamps (#469, #470).
 - `ngo-registry`: split the 4,500-line `src/test.rs` into `src/tests/` modules for
   registration, verification, admin and paging, with shared fixtures in
   `tests/helpers.rs`. Same 244 tests; no behaviour change. See issue #395.
