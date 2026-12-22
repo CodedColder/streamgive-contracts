@@ -68,10 +68,50 @@ pub struct Stream {
     /// Explicit lifecycle state. Set to Active at creation, Cancelled on
     /// cancel_stream, and Drained when withdraw brings balance to zero.
     pub status: StreamStatus,
-    /// Set once by `cancel_stream`, never unset. Distinguishes a cancelled
-    /// stream (`rate == 0`, `balance == 0`) from one that simply ran dry
-    /// and was withdrawn in full (`balance == 0` but `rate` unchanged).
+}
+
+impl Stream {
+    /// Returns whether this stream has been cancelled.
+    pub fn is_cancelled(&self) -> bool {
+        self.status == StreamStatus::Cancelled
+    }
+}
+
+/// Legacy 12-field stream layout kept for lazy migration from
+/// `DataKey::Stream` to `DataKey::StreamV2`.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct LegacyStream {
+    pub donor: Address,
+    pub ngo: Address,
+    pub token: Address,
+    pub rate: i128,
+    pub balance: i128,
+    pub withdrawn: i128,
+    pub created_at: u64,
+    pub start: u64,
+    pub last_update: u64,
+    pub memo: Bytes,
+    pub status: StreamStatus,
     pub cancelled: bool,
+}
+
+impl From<LegacyStream> for Stream {
+    fn from(legacy: LegacyStream) -> Self {
+        Self {
+            donor: legacy.donor,
+            ngo: legacy.ngo,
+            token: legacy.token,
+            rate: legacy.rate,
+            balance: legacy.balance,
+            withdrawn: legacy.withdrawn,
+            created_at: legacy.created_at,
+            start: legacy.start,
+            last_update: legacy.last_update,
+            memo: legacy.memo,
+            status: legacy.status,
+        }
+    }
 }
 
 /// Explicit lifecycle state of a stream. Prior to this field a client had
@@ -147,7 +187,10 @@ pub enum DataKey {
     AdminRenounced,
     /// The next stream identifier to allocate.
     NextStreamId,
-    /// A donation stream keyed by its numeric identifier.
+    /// Legacy 12-field donation stream keyed by its numeric identifier.
+    ///
+    /// Read only during lazy migration to [`DataKey::StreamV2`]; new writes
+    /// always use the current key.
     Stream(u64),
     /// Whether fund-moving operations are currently paused.
     Paused,
@@ -203,6 +246,8 @@ pub enum DataKey {
     /// `modify_rate` accept. Absent (or zero) means no minimum. See
     /// `set_min_duration` and issue #340.
     MinDuration,
+    /// Current-layout donation stream keyed by its numeric identifier.
+    StreamV2(u64),
 }
 
 #[contracterror]

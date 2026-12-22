@@ -53,7 +53,7 @@ four review entry points accept the admin or any address on the admin-managed
 approver list (`add_approver` / `remove_approver`), while `remove_ngo` stays
 admin-only, so
 review work can be delegated without sharing the admin key; reads and
-`touch_ngo` are public.
+`bump_ngo_ttl` are public.
 
 ### `donation-vault` (Soroban contract)
 
@@ -63,7 +63,7 @@ Owns the `Stream` struct and the full lifecycle: `create_stream`,
 `transfer_stream`, `cancel_stream`, and `rescue_stream`. Emits typed Soroban
 events for stream
 lifecycle transitions and admin configuration changes, though not every
-state-changing call emits exactly one event: TTL-only bumps (`extend_stream`)
+state-changing call emits exactly one event: TTL-only bumps (`bump_stream_ttl`)
 and no-op calls (such as `modify_rate` with the same rate, `transfer_stream`
 to the same NGO, `clear_token_fee_bps` with no override, or `cancel_stream`
 when nothing moved) emit no event, while `withdraw_batch` and `withdraw_all`

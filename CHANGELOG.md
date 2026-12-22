@@ -12,6 +12,19 @@ This project does not yet follow a formal versioning scheme — each contract's
 
 ### Fixed
 
+- `donation-vault`: `reduce_balance` now returns distinct, append-only errors
+  instead of `InvalidAmount` when the stream is no longer active after settlement
+  (`Error::StreamNotActive`, code 47) or when the requested amount equals or
+  exceeds the settled balance (`Error::AmountTooLarge`, code 48). Both are
+  documented in the README error table and covered by tests. See issue #642.
+- `donation-vault`: `set_memo` now returns early without writing the stream or
+  emitting `memoset` when the new memo equals the current one, matching
+  `set_categories` and `set_country_code`. See issue #643.
+- `donation-vault`: repeated closeout calls to `cancel_stream`,
+  `cancel_streams`, and `rescue_stream` now return `StreamAlreadyCancelled`
+  (code 49), while operations blocked by a cancelled stream continue to return
+  `StreamCancelled` (code 15). Repairs the duplicate import and registry
+  interface fragments left by merges. See issues #467 and #468.
 - `ngo-registry`: restore the build. Merges had dropped the definitions behind the
   timelocked upgrade, owner transfer, category tags and unique names; they are back,
   with the error codes that collided on 16 renumbered after `RegistrationsPaused`:
@@ -34,9 +47,24 @@ This project does not yet follow a formal versioning scheme — each contract's
 - CI: raise the wasm size budgets to 104 KiB (`ngo_registry`) and 176 KiB
   (`donation_vault`). Both contracts had grown past their limits while the build was
   broken and the check never ran.
+- `ngo-registry`, `donation-vault`: move the remaining `set_country_code`, NGO
+  owner transfer, `owner_by_name`, TTL, and `reduce_balance` tests into the
+  compiled test suites so they run under `cargo test`. Closes #583, #584, #585
+  and #586.
 
 ### Changed
 
+- **BREAKING** `donation-vault`: `Stream` no longer stores the redundant
+  `cancelled` boolean; cancellation is derived from
+  `status == StreamStatus::Cancelled` (or `Stream::is_cancelled()`). Existing
+  12-field `DataKey::Stream(u64)` entries are lazily migrated to the 11-field
+  `DataKey::StreamV2(u64)` layout on first access, so no manual migration call
+  is required. Integrators decoding `Stream` must remove the `cancelled` field
+  and use `status`. See issue #466.
+- `donation-vault`: event types now live in `src/events.rs` and are re-exported
+  from the crate root with unchanged topics, fields, and ordering. See issue #468.
+- Documentation: add a `Limitations and non-goals` section to `README.md` and an
+  integrator FAQ at `docs/FAQ.md`. See issues #464 and #465.
 - `donation-vault`: single-stream donor entry points share donor authorization and
   cancellation checks through `require_stream_donor`, and contract tests use shared
   named constants for common amounts, rates, durations, and timestamps (#469, #470).
@@ -50,12 +78,34 @@ This project does not yet follow a formal versioning scheme — each contract's
 
 ### Added
 
+- `ngo-registry`: regression test proving the permissionless `bump_ngo_ttl`
+  keep-alive keeps an NGO entry and its name claim alive and readable past the
+  entry's original 90-day expiry. See issue #644.
+- `donation-vault`: regression test proving `bump_stream_ttl` requires no
+  authorization and keeps a stream readable past its original 90-day lifetime.
+  See issue #645.
+- `donation-vault`: root `examples/donation_walkthrough.rs`, an end-to-end
+  commented walkthrough that registers and approves an NGO, creates a stream,
+  advances ledger time, withdraws, and cancels. See issue #471.
 - `donation-vault`: read-only `preview_stream` view returning the estimated
   stream duration, the effective fee, and the first validation error before a
   stream is created. Shares its token/amount and configured-limit checks with
   `create_stream`, so the preview cannot drift (#438).
 - `ngo-registry`: `VerificationStatus` enum and `verification_status(owner)` view that distinguishes Unknown/Pending/Verified/Expired/Revoked. Closes #448.
 - `ngo-registry`: optional ISO 3166-1 alpha-2 `country_code` field on `Ngo`, settable by the owner via `set_country_code(owner, code)`. Validates that the code is exactly two ASCII uppercase letters; `None` clears it. Returned by `get_ngo`. Emits `cntrycode` event. Adds `Error::InvalidCountryCode` (code 22). Closes #445.
+- `ngo-registry`: category tags via `set_categories(owner, categories)` and the
+  read-only `categories(owner)` view, using a `u32` bit mask of `CATEGORY_*`
+  flags (reserved bits are rejected and only unverified entries can change
+  them), and two-step owner transfer via `propose_owner_transfer`,
+  `accept_owner_transfer`, and `cancel_owner_transfer`. Transfers preserve the
+  NGO's verification, metadata, categories, country code, and name claims.
+- `donation-vault`: donor-gated `reduce_balance(stream_id, amount)` returns
+  unspent balance to the donor while keeping the stream active, settling accrued
+  funds to the NGO first, enforcing the minimum stream duration, and emitting
+  `reduce`.
+- `donation-vault`: donor-gated `set_memo(stream_id, memo)` replaces or clears a
+  stream's memo up to `MAX_MEMO_BYTES` (32 bytes), rejects cancelled streams,
+  and emits `memoset` with the old and new memo.
 
 ### Added
 
