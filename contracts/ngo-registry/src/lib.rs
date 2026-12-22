@@ -216,31 +216,6 @@ pub struct OwnershipCancelledEvent {
     pub data: (),
 }
 
-/// NGO category bitmask constants.
-///
-/// Each constant is a single bit. An NGO's `categories` field is the bitwise
-/// OR of whichever categories apply. Zero means uncategorised.
-pub const CATEGORY_HEALTH: u32 = 1 << 0;
-pub const CATEGORY_EDUCATION: u32 = 1 << 1;
-pub const CATEGORY_ENVIRONMENT: u32 = 1 << 2;
-pub const CATEGORY_HUMANITAR: u32 = 1 << 3;
-pub const CATEGORY_ANIMALS: u32 = 1 << 4;
-pub const CATEGORY_ARTS: u32 = 1 << 5;
-pub const CATEGORY_COMMUNITY: u32 = 1 << 6;
-pub const CATEGORY_RESEARCH: u32 = 1 << 7;
-
-/// The union of every defined category bit. Any bit set in a caller-supplied
-/// value that is *not* in this mask is a reserved bit and causes
-/// `Error::InvalidCategories`.
-pub const VALID_CATEGORY_MASK: u32 = CATEGORY_HEALTH
-    | CATEGORY_EDUCATION
-    | CATEGORY_ENVIRONMENT
-    | CATEGORY_HUMANITAR
-    | CATEGORY_ANIMALS
-    | CATEGORY_ARTS
-    | CATEGORY_COMMUNITY
-    | CATEGORY_RESEARCH;
-
 #[contractevent(topics = ["regrpause"], data_format = "single-value")]
 pub struct RegistrationsPausedEvent {
     pub data: (),
@@ -249,36 +224,6 @@ pub struct RegistrationsPausedEvent {
 #[contractevent(topics = ["regresume"], data_format = "single-value")]
 pub struct RegistrationsResumedEvent {
     pub data: (),
-}
-
-#[contractevent(topics = ["ownprop"], data_format = "vec")]
-pub struct OwnershipProposedEvent {
-    #[topic]
-    pub current_owner: Address,
-    pub new_owner: Address,
-}
-
-#[contractevent(topics = ["ownaccpt"], data_format = "vec")]
-pub struct OwnershipAcceptedEvent {
-    #[topic]
-    pub old_owner: Address,
-    pub new_owner: Address,
-}
-
-#[contractevent(topics = ["owncancel"], data_format = "single-value")]
-pub struct OwnershipCancelledEvent {
-    #[topic]
-    pub owner: Address,
-    pub data: (),
-}
-
-#[contractevent(topics = ["catset"], data_format = "single-value")]
-pub struct CategoriesSetEvent {
-    #[topic]
-    pub owner: Address,
-    /// The new bitmask value. Each set bit corresponds to one `CATEGORY_*`
-    /// constant; zero means no categories assigned.
-    pub categories: u32,
 }
 
 /// NGO category bitmask constants.
@@ -321,12 +266,6 @@ pub const VALID_CATEGORY_MASK: u32 = CATEGORY_HEALTH
     | CATEGORY_COMMUNITY
     | CATEGORY_RESEARCH;
 
-#[contracttype]
-// Debug and PartialEq let tests assert_eq! on a try_* callâ€™s full
-// Result<Result<Ngo, _>, _> rather than unwrapping it by hand first.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Ngo {
-    /// The address that registered and owns this NGO entry.
 /// Event emitted when an NGO's country code is set or cleared.
 #[contractevent(topics = ["cntrycode"], data_format = "single-value")]
 #[allow(missing_docs)]
@@ -427,12 +366,6 @@ pub enum DataKey {
     /// means registrations are open. See `pause_registrations` / `resume_registrations`.
     RegistrationsPaused,
     /// Seconds that must elapse between `propose_upgrade` and
-    /// `execute_upgrade`. Zero (or absent) means the timelock is disabled and
-    /// the immediate `upgrade` entry point is allowed.
-    /// Reverse index from a canonical NGO name to its owning address, used to
-    /// enforce name uniqueness across registrations and renames.
-    NameOwner(Bytes),
-    /// Seconds that must elapse between `propose_upgrade` and
     /// `execute_upgrade`. Zero (or absent) means the timelock is disabled.
     UpgradeDelay,
     /// The upgrade recorded by `propose_upgrade` and not yet executed or
@@ -440,9 +373,12 @@ pub enum DataKey {
     PendingUpgrade,
     /// Reverse index from a canonical name (ASCII-lowercased, whitespace-trimmed)
     /// to the owner address that holds it. Set on `register`/`update_name`,
+    /// cleared on `unregister`/`remove_ngo`/`reject_ngo`. Used to enforce
     /// name uniqueness across registrations.
     NameOwner(Bytes),
 }
+
+#[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
 #[repr(u32)]
 pub enum Error {
@@ -502,17 +438,6 @@ pub enum Error {
     /// The supplied name (after trimming whitespace and folding to lowercase)
     /// is already in use by another registered NGO.
     NameTaken = 21,
-    /// The supplied canonical name is already held by another NGO.
-    NameTaken = 17,
-    /// `set_categories` was given a value with one or more reserved bits set.
-    InvalidCategories = 18,
-    /// `execute_upgrade` or `cancel_upgrade` was called with no upgrade proposed.
-    NoPendingUpgrade = 19,
-    /// `execute_upgrade` was called before the proposed upgrade's timelock elapsed.
-    UpgradeDelayNotElapsed = 20,
-    /// The immediate `upgrade` entry point was called while a non-zero
-    /// `upgrade_delay` is configured.
-    UpgradeTimelockEnabled = 21,
     /// The supplied country code is not a valid ISO 3166-1 alpha-2 code
     /// (must be exactly two ASCII uppercase letters, e.g. "NG").
     InvalidCountryCode = 22,
@@ -971,7 +896,7 @@ fn delete_ngo_entry(env: &Env, owner: &Address) -> Result<(), Error> {
         .unwrap_or(0);
     let new_ngo_count = count.checked_sub(1).ok_or(Error::ArithmeticOverflow)?;
 
-    // Keep `verified_count` and the name indexes in step with the entry
+    // Keep `verified_count` and the name index in step with the entry
     // being removed, capturing the name so the uniqueness claim can be freed
     // below.
     let mut maybe_name: Option<String> = None;
@@ -980,9 +905,6 @@ fn delete_ngo_entry(env: &Env, owner: &Address) -> Result<(), Error> {
         .persistent()
         .get::<_, Ngo>(&DataKey::Ngo(owner.clone()))
     {
-    // Keep `verified_count` and the name index in step with the entry being
-    // removed.
-    if let Some(ngo) = try_load_ngo(env, owner) {
         unindex_name(env, &ngo.name, owner);
         if ngo.verified {
             let verified = get_verified_count(env);
@@ -991,18 +913,6 @@ fn delete_ngo_entry(env: &Env, owner: &Address) -> Result<(), Error> {
         }
         maybe_name = Some(ngo.name);
     }
-    // Keep `verified_count` in step with the entry being removed, and
-    // capture the name before we delete the entry so we can free it below.
-    let maybe_name: Option<String> = try_load_ngo(env, owner).map(|ngo| {
-        if ngo.verified {
-            let verified = get_verified_count(env);
-            // Saturating sub rather than propagating an error here:
-            // underflow means the counter was already inconsistent,
-            // and removing the entry is still the right thing to do.
-            set_verified_count(env, verified.saturating_sub(1));
-        }
-        ngo.name
-    });
 
     env.storage()
         .persistent()
@@ -1463,6 +1373,27 @@ impl NgoRegistry {
         Ok(())
     }
 
+    /// Returns the maximum accepted NGO name length, in bytes.
+    ///
+    /// Callers and forms can read this instead of hard-coding `200`. Names
+    /// longer than this are rejected by `register` and `update_name` with
+    /// `Error::NameTooLong`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust,no_run
+    /// # use soroban_sdk::{testutils::Address as _, Address, Env};
+    /// # use ngo_registry::{NgoRegistry, NgoRegistryClient};
+    /// # let env = Env::default();
+    /// # env.mock_all_auths();
+    /// # let contract_id = env.register(NgoRegistry, ());
+    /// # let client = NgoRegistryClient::new(&env, &contract_id);
+    /// assert_eq!(client.max_name_len(), 200);
+    /// ```
+    pub fn max_name_len(_env: Env) -> u32 {
+        MAX_NGO_NAME_LEN
+    }
+
     /// Deprecated alias of `ngo_count`.
     ///
     /// Reads the same single stored counter (`NgoCount`) as `ngo_count()`.
@@ -1739,6 +1670,33 @@ impl NgoRegistry {
         read_approvers(&env)
     }
 
+    /// Returns how many explicit approvers are currently on the approver list.
+    ///
+    /// Equivalent to the length of `list_approvers` without transferring the
+    /// addresses back to the caller. The admin is not counted unless it was
+    /// also added with `add_approver`. Never errors or panics.
+    ///
+    /// # Examples
+    ///
+    /// ```rust,no_run
+    /// # use soroban_sdk::{testutils::Address as _, Address, Env};
+    /// # use ngo_registry::{NgoRegistry, NgoRegistryArgs, NgoRegistryClient};
+    /// # let env = Env::default();
+    /// # env.mock_all_auths();
+    /// # let admin = Address::generate(&env);
+    /// # let contract_id = env.register(NgoRegistry, NgoRegistryArgs::__constructor(&admin));
+    /// # let client = NgoRegistryClient::new(&env, &contract_id);
+    /// let reviewer = Address::generate(&env);
+    /// assert_eq!(client.approver_count(), 0);
+    /// client.add_approver(&reviewer);
+    /// assert_eq!(client.approver_count(), 1);
+    /// client.remove_approver(&reviewer);
+    /// assert_eq!(client.approver_count(), 0);
+    /// ```
+    pub fn approver_count(env: Env) -> u64 {
+        u64::from(read_approvers(&env).len())
+    }
+
     /// Returns a paginated list of registered NGO owner addresses.
     ///
     /// # Pagination Semantics
@@ -2013,6 +1971,45 @@ impl NgoRegistry {
         env.storage().persistent().get(&name_key(&env, &name))
     }
 
+    /// Reports whether `name` is free to be claimed by a new registration,
+    /// using the same validation and canonicalisation as `register`.
+    ///
+    /// Names are compared after trimming leading and trailing ASCII whitespace
+    /// and lowercasing ASCII letters, so `"Example NGO"`, `"example ngo"` and
+    /// `"  EXAMPLE NGO  "` all refer to the same claim. Returns `false` when
+    /// the canonical name is already held, and also when `name` would be
+    /// rejected by `register`'s validation rules (empty, too long, control
+    /// characters, or no visible characters). Registration pause state is
+    /// deliberately not folded in: this answers only the name-uniqueness
+    /// question, and `registrations_paused` answers whether new applications
+    /// are currently accepted. Never errors or panics.
+    ///
+    /// # Examples
+    ///
+    /// ```rust,no_run
+    /// # use soroban_sdk::{testutils::Address as _, Address, Env, String};
+    /// # use ngo_registry::{NgoRegistry, NgoRegistryClient};
+    /// # let env = Env::default();
+    /// # env.mock_all_auths();
+    /// # let contract_id = env.register(NgoRegistry, ());
+    /// # let client = NgoRegistryClient::new(&env, &contract_id);
+    /// # let admin = Address::generate(&env);
+    /// # client.init(&admin);
+    /// # let owner = Address::generate(&env);
+    /// let name = String::from_str(&env, "Example NGO");
+    /// assert!(client.is_name_available(&name));
+    /// client.register(&owner, &name);
+    /// assert!(!client.is_name_available(&name));
+    /// assert!(!client.is_name_available(&String::from_str(&env, "  example ngo  ")));
+    /// ```
+    pub fn is_name_available(env: Env, name: String) -> bool {
+        if validate_name(&name).is_err() {
+            return false;
+        }
+        let key = DataKey::NameOwner(canonical_name_key(&env, &name));
+        !env.storage().instance().has(&key)
+    }
+
     /// Reads back an NGO's metadata URI, or `None` when it has none set.
     ///
     /// Never errors or panics: an unregistered address, and a registered
@@ -2149,6 +2146,37 @@ impl NgoRegistry {
             ngo.verified = false;
         }
         Ok(ngo)
+    }
+
+    /// Reads the address that `owner` has proposed as the next owner, without
+    /// fetching the full NGO record. Read-only and unauthenticated.
+    ///
+    /// Returns `None` when `owner` is not registered, when no transfer is
+    /// pending, and after a transfer is cancelled or accepted. An accepted
+    /// transfer clears the field on the moved entry, so both the old owner
+    /// (now unregistered) and the new owner report `None`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust,no_run
+    /// # use soroban_sdk::{testutils::Address as _, Address, Env, String};
+    /// # use ngo_registry::{NgoRegistry, NgoRegistryClient};
+    /// # let env = Env::default();
+    /// # env.mock_all_auths();
+    /// # let contract_id = env.register(NgoRegistry, ());
+    /// # let client = NgoRegistryClient::new(&env, &contract_id);
+    /// # let admin = Address::generate(&env);
+    /// # client.init(&admin);
+    /// # let owner = Address::generate(&env);
+    /// # let new_owner = Address::generate(&env);
+    /// let name = String::from_str(&env, "Example NGO");
+    /// client.register(&owner, &name);
+    /// assert_eq!(client.pending_owner(&owner), None);
+    /// client.propose_owner_transfer(&owner, &new_owner);
+    /// assert_eq!(client.pending_owner(&owner), Some(new_owner));
+    /// ```
+    pub fn pending_owner(env: Env, owner: Address) -> Option<Address> {
+        try_load_ngo(&env, &owner).and_then(|ngo| ngo.pending_owner)
     }
 
     /// Returns whether an address is a currently verified, registered NGO.

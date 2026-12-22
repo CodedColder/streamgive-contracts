@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Shared data types used across the StreamGive contracts.
 #![no_std]
+#![allow(missing_docs)]
 use soroban_sdk::{contracttype, Address, String};
 
 /// A registered NGO record, shared between the ngo-registry and donation-vault

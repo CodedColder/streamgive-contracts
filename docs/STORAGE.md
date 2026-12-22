@@ -43,11 +43,12 @@ counts below assume a 5-second average ledger close time
 | `CancelGraceLedgers` | Instance | 30d / 29d | Additional ledgers to retain cancelled stream records for indexing. |
 | `Registry` | Instance | 30d / 29d | Optional NGO registry consulted during stream creation and transfer. |
 | `AdminRenounced` | Instance | 30d / 29d | Permanent marker that disables all admin-gated calls after renunciation. |
-| `Stream(u64)` | Persistent | 90d / 89d | One donor→NGO stream record, keyed by stream id. Extended on every `create_stream`, `withdraw`, `top_up`, `cancel_stream`, or rate change touching that stream. |
+| `StreamV2(u64)` | Persistent | 90d / 89d | Current donor→NGO stream record, keyed by stream id. Extended on every `create_stream`, `withdraw`, `top_up`, `cancel_stream`, or rate change touching that stream. |
+| `Stream(u64)` | Persistent | 90d / 89d | Legacy 12-field stream record kept for lazy migration. On the first read of an id without a `StreamV2(u64)` entry, it is converted and written to `StreamV2(u64)`; new writes never use this key. |
 
 All instance keys share one TTL (bumped to 30 days, refreshed once it
 would otherwise drop below 29 days remaining) via `extend_instance_ttl`,
-called on every state-changing entry point. Each `Stream(u64)` entry gets
+called on every state-changing entry point. Each `StreamV2(u64)` entry gets
 its own 90-day TTL via `extend_stream_ttl`, called whenever that specific
 stream is touched — an untouched stream can still expire independently of
 the instance and of other streams.
@@ -100,8 +101,9 @@ in closed ledgers. Assuming an average 5-second ledger close time (`DAY_IN_LEDGE
 - **Instance storage**: Bumped to 30 days (`518,400` ledgers) on every state-changing
   call. Because all instance entries share a single TTL, normal contract usage
   keeps instance state alive continuously.
-- **Persistent storage**: Each `Stream(u64)` and `Ngo(Address)` entry has an
-  independent 90-day TTL (`1,555,200` ledgers).
+- **Persistent storage**: Each `StreamV2(u64)` entry (or legacy `Stream(u64)`
+  entry pending migration) and `Ngo(Address)` entry has an independent 90-day
+  TTL (`1,555,200` ledgers).
 
 If a stream or NGO record receives no interactions for 90 consecutive days, its TTL
 reaches zero and the network **archives** the entry.
@@ -132,9 +134,10 @@ or admin keys, both contracts provide dedicated, permissionless keep-alive funct
 
 - **Authorization**: None required (`permissionless`). Callable by donors, recipient
   NGOs, off-chain bots, indexers, or any third party.
-- **Behavior**: Verifies that `DataKey::Stream(stream_id)` exists in persistent storage
-  and extends its TTL to 90 days (`STREAM_BUMP_AMOUNT = 1,555,200` ledgers) whenever
-  remaining lifetime is below `STREAM_LIFETIME_THRESHOLD = 1,537,920` ledgers.
+- **Behavior**: Loads the stream (lazily migrating a legacy `DataKey::Stream(stream_id)`
+  entry to `DataKey::StreamV2(stream_id)`) and extends its TTL to 90 days
+  (`STREAM_BUMP_AMOUNT = 1,555,200` ledgers) whenever remaining lifetime is below
+  `STREAM_LIFETIME_THRESHOLD = 1,537,920` ledgers.
 - **State safety**: Does not alter the stream's accrued balance, rate, or status, and
   transfers zero tokens.
 - **Paused state**: Can be executed even while the contract is paused via `pause()`.
@@ -165,16 +168,16 @@ The following table summarizes all entry points that automatically bump storage 
 
 | Contract | Function | Storage Key(s) Bumped | Authorization Required |
 | --- | --- | --- | --- |
-| `donation-vault` | `create_stream` | Instance (30d), `Stream(id)` (90d) | Donor |
-| `donation-vault` | `withdraw` | Instance (30d), `Stream(id)` (90d) | NGO |
-| `donation-vault` | `withdraw_batch` | Instance (30d), every `Stream(id)` (90d) | NGO |
-| `donation-vault` | `withdraw_all` | Instance (30d), `Stream(id)` (90d) — one page of the NGO's streams | NGO |
-| `donation-vault` | `rescue_stream` | Instance (30d), `Stream(id)` (90d + cancellation grace) | Admin (paused vault) |
-| `donation-vault` | `top_up` | Instance (30d), `Stream(id)` (90d) | Donor |
-| `donation-vault` | `modify_rate` | Instance (30d), `Stream(id)` (90d) | Donor |
-| `donation-vault` | `cancel_stream` | Instance (30d), `Stream(id)` (90d + `cancel_grace_ledgers`) | Donor |
-| `donation-vault` | `transfer_stream` | Instance (30d), `Stream(id)` (90d), old/new NGO indexes (90d) | Donor |
-| `donation-vault` | `bump_stream_ttl` | `Stream(id)` (90d) | **None (Permissionless)** |
+| `donation-vault` | `create_stream` | Instance (30d), `StreamV2(id)` (90d) | Donor |
+| `donation-vault` | `withdraw` | Instance (30d), `StreamV2(id)` (90d) | NGO |
+| `donation-vault` | `withdraw_batch` | Instance (30d), every `StreamV2(id)` (90d) | NGO |
+| `donation-vault` | `withdraw_all` | Instance (30d), `StreamV2(id)` (90d) — one page of the NGO's streams | NGO |
+| `donation-vault` | `rescue_stream` | Instance (30d), `StreamV2(id)` (90d + cancellation grace) | Admin (paused vault) |
+| `donation-vault` | `top_up` | Instance (30d), `StreamV2(id)` (90d) | Donor |
+| `donation-vault` | `modify_rate` | Instance (30d), `StreamV2(id)` (90d) | Donor |
+| `donation-vault` | `cancel_stream` | Instance (30d), `StreamV2(id)` (90d + `cancel_grace_ledgers`) | Donor |
+| `donation-vault` | `transfer_stream` | Instance (30d), `StreamV2(id)` (90d), old/new NGO indexes (90d) | Donor |
+| `donation-vault` | `bump_stream_ttl` | `StreamV2(id)` (90d) | **None (Permissionless)** |
 | `ngo-registry` | `register` | Instance (30d), `Ngo(owner)` (90d) | Owner |
 | `ngo-registry` | `approve_ngo` | Instance (30d), `Ngo(owner)` (90d) | Admin or approver |
 | `ngo-registry` | `revoke_ngo` | Instance (30d), `Ngo(owner)` (90d) | Admin or approver |
@@ -192,7 +195,7 @@ refreshes.
 |---|---|---|
 | vault: `__constructor`, `init`, `renounce_admin`, `propose_admin`, `accept_admin`, `cancel_admin_proposal` | Instance (30d) | deployment/admin/pending admin as applicable |
 | vault: `pause`, `unpause`, `set_treasury`, `clear_treasury`, `set_fee_bps`, `set_token_fee_bps`, `clear_token_fee_bps`, `set_min_deposit`, `set_cancel_grace_ledgers`, `set_max_streams_per_donor`, `set_max_rate`, `clear_max_rate`, `set_min_duration`, `set_registry`, `clear_registry`, `set_payout_address` | Instance (30d); `TokenFeeBps(token)` and payout keys persistent (90d) | admin, or NGO owner for payout |
-| vault: `pause_stream`, `resume_stream`, `top_up`, `modify_rate` | Instance (30d), `Stream(id)` (90d), relevant donor/NGO index (90d) | donor |
+| vault: `pause_stream`, `resume_stream`, `top_up`, `modify_rate` | Instance (30d), `StreamV2(id)` (90d), relevant donor/NGO index (90d) | donor |
 | vault: `set_upgrade_delay`, `propose_upgrade`, `execute_upgrade`, `cancel_upgrade`, `upgrade`, `sweep_surplus` | Instance (30d); committed-balance key for `sweep_surplus` (30d) | admin |
 | registry: `__constructor`, `init`, `propose_admin`, `accept_admin`, `cancel_admin_proposal`, `add_approver`, `remove_approver`, `set_verify_period`, `upgrade` | Instance (30d) | deployment/admin/pending admin as applicable |
 | registry: `register`, `unregister`, `remove_ngo`, `reject_ngo`, `update_name`, `set_metadata_uri`, `approve_ngo`, `batch_approve`, `revoke_ngo`, `renew_ngo` | Instance (30d), affected `Ngo(owner)` and owner-index entries (90d) | owner, admin, or approver as applicable |
@@ -215,7 +218,7 @@ Each active stream touches the following storage entries:
 
 | Entry | Storage Type | Approximate Serialized Size | Bump / Threshold |
 | --- | --- | --- | --- |
-| `DataKey::Stream(u64)` | Persistent | ~200–260 bytes (key + donor/NGO/token addresses, `i128` amounts, timestamps, optional memo) | 90 days (`1,555,200` ledgers) / 89 days (`1,537,920`) |
+| `DataKey::StreamV2(u64)` | Persistent | ~200–260 bytes (key + donor/NGO/token addresses, `i128` amounts, timestamps, optional memo) | 90 days (`1,555,200` ledgers) / 89 days (`1,537,920`) |
 | `DataKey::DonorStreamCount(Address)` | Persistent | ~64 bytes (shared across all streams of one donor) | 90 days (`1,555,200` ledgers) / 89 days (`1,537,920`) |
 | Instance state (`Admin`, `NextStreamId`, totals) | Instance | Shared across the entire contract | 30 days (`518,400` ledgers) / 29 days (`501,120`) |
 
@@ -223,13 +226,13 @@ Each active stream touches the following storage entries:
 
 Assuming an average 5-second ledger close (`17,280` ledgers/day, `~6,307,200` ledgers/year):
 
-1. **Bump frequency for an idle stream:** A `Stream(u64)` entry has a 90-day TTL (`1,555,200` ledgers). Keeping an idle stream alive for 1 full year (`365` days) via permissionless `bump_stream_ttl(stream_id)` requires:
+1. **Bump frequency for an idle stream:** A `StreamV2(u64)` entry has a 90-day TTL (`1,555,200` ledgers). Keeping an idle stream alive for 1 full year (`365` days) via permissionless `bump_stream_ttl(stream_id)` requires:
    $$\lceil 365 / 90 \rceil = 5 \text{ TTL extensions (or } \approx 4.06 \text{ full 90-day periods/year)}$$
-2. **Rent bytes × ledgers:** For a ~240-byte persistent `Stream(u64)` entry extended by `1,555,200` ledgers per bump:
+2. **Rent bytes × ledgers:** For a ~240-byte persistent `StreamV2(u64)` entry extended by `1,555,200` ledgers per bump:
    - Per 90-day bump: `240 bytes × 1,555,200 ledgers ≈ 373.2 million byte-ledgers`
    - Per year (4.06 periods): `~1.515 billion byte-ledgers/year`
 3. **Fee estimate:** Under Soroban persistent storage rent pricing (~2,100 stroops per KB per 1,000,000 ledgers for rent + transaction inclusion base fee of ~100 stroops + read/write resource fee of ~0.005–0.02 XLM per tx):
    - Persistent rent for 240 bytes over 1 year (`6,307,200` ledgers): `0.24 KB × 6.307 × 2,100 ≈ 3,179 stroops` (`~0.00032 XLM`)
    - Transaction execution & inclusion fees across 4–5 `bump_stream_ttl` calls/year (`~0.01 XLM` each): `~0.04–0.05 XLM/year` per idle stream.
-   - **Active streams** incur zero separate keep-alive transactions because `withdraw`, `top_up`, and `modify_rate` refresh `Stream(u64)` automatically.
+   - **Active streams** incur zero separate keep-alive transactions because `withdraw`, `top_up`, and `modify_rate` refresh `StreamV2(u64)` automatically.
 

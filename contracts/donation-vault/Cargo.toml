@@ -10,6 +10,11 @@ workspace = true
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[[example]]
+name = "donation_walkthrough"
+path = "../../examples/donation_walkthrough.rs"
+test = true
+
 [dependencies]
 soroban-sdk = { workspace = true }
 streamgive-types = { path = "../streamgive-types" }

@@ -41,7 +41,10 @@
     "uncheckpointed",
     "undrawn",
     "unreviewed",
-    "unwithdrawn"
+    "unwithdrawn",
+    "unindexed",
+    "organisation",
+    "rustc"
   ],
   "ignoreRegExpList": ["```[\\s\\S]*?```", "`[^`\\n]+`"],
   "ignorePaths": ["target/**", "node_modules/**"]

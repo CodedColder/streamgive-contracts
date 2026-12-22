@@ -26,6 +26,22 @@ fn double_init_fails() {
 }
 
 #[test]
+fn pause_registrations_before_init_returns_not_initialized() {
+    let (env, client, _admin) = setup();
+    // The constructor normally sets the admin, so remove it to model the
+    // uninitialized state.
+    env.as_contract(&client.address, || {
+        env.storage().instance().remove(&DataKey::Admin);
+    });
+
+    assert_eq!(
+        client.try_pause_registrations(),
+        Err(Ok(Error::NotInitialized))
+    );
+    assert!(!client.registrations_paused());
+}
+
+#[test]
 #[should_panic]
 fn init_without_admin_auth_fails() {
     let env = Env::default();
@@ -487,6 +503,36 @@ fn pause_registrations_requires_admin_auth() {
 fn list_approvers_is_empty_by_default() {
     let (_env, client, _admin) = setup();
     assert_eq!(client.list_approvers().len(), 0);
+}
+
+#[test]
+fn approver_count_tracks_adds_and_removes() {
+    let (env, client, _admin) = setup();
+    let first = Address::generate(&env);
+    let second = Address::generate(&env);
+
+    assert_eq!(client.approver_count(), 0);
+
+    client.add_approver(&first);
+    assert_eq!(client.approver_count(), 1);
+    client.add_approver(&second);
+    assert_eq!(client.approver_count(), 2);
+    assert_eq!(
+        client.approver_count(),
+        u64::from(client.list_approvers().len())
+    );
+
+    // A rejected duplicate add must leave the count unchanged.
+    assert_eq!(
+        client.try_add_approver(&first),
+        Err(Ok(Error::AlreadyApprover))
+    );
+    assert_eq!(client.approver_count(), 2);
+
+    client.remove_approver(&first);
+    assert_eq!(client.approver_count(), 1);
+    client.remove_approver(&second);
+    assert_eq!(client.approver_count(), 0);
 }
 
 #[test]

@@ -98,7 +98,7 @@ keep-alive, continues to work. The table below lists every public entry point.
 | `propose_admin`, `accept_admin`, `cancel_admin_proposal` | **Work** — admin handshake is not paused |
 | `set_treasury`, `clear_treasury`, `set_fee_bps`, `set_token_fee_bps`, `clear_token_fee_bps` | **Work** — admin-gated configuration; no pause gate |
 | `set_min_deposit`, `set_cancel_grace_ledgers`, `set_max_streams_per_donor`, `set_max_rate`, `clear_max_rate`, `set_min_duration`, `set_registry`, `clear_registry`, `upgrade`, `set_upgrade_delay`, `propose_upgrade`, `execute_upgrade`, `cancel_upgrade` | **Work** — admin-gated configuration; no pause gate |
-| `total_donated`, `admin`, `pending_admin`, `get_stream`, `streams_by_donor`, `stream_count`, `pending_accrual`, `pending_payout`, `pending_refund`, `depletion_time`, `preview_stream`, `paused`, `get_config`, `treasury`, `fee_bps`, `max_fee_bps`, `token_fee_bps`, `allowed_tokens`, `min_deposit`, `cancel_grace_ledgers`, `max_streams_per_donor`, `max_rate`, `min_duration`, `registry`, `payout_address`, `upgrade_delay`, `pending_upgrade`, `committed_balance`, `surplus` | **Work** — read-only views are never paused |
+| `total_donated`, `admin`, `pending_admin`, `get_stream`, `streams_by_donor`, `donor_stream_count`, `remaining_stream_slots`, `stream_count`, `pending_accrual`, `pending_payout`, `pending_refund`, `depletion_time`, `preview_stream`, `paused`, `get_config`, `treasury`, `fee_bps`, `max_fee_bps`, `token_fee_bps`, `has_token_fee_override`, `batch_limits`, `allowed_tokens`, `min_deposit`, `cancel_grace_ledgers`, `max_streams_per_donor`, `max_rate`, `min_duration`, `registry`, `payout_address`, `upgrade_delay`, `pending_upgrade`, `committed_balance`, `surplus` | **Work** — read-only views are never paused |
 
 Pausing does **not** stop time-based accrual. A stream's `pending_accrual`
 keeps growing while the vault is paused, so a stream paused for a week still
@@ -146,8 +146,10 @@ requiring admin credentials, both contracts provide permissionless keep-alive en
 points that anyone (donors, NGOs, keeper bots, or indexers) can invoke:
 
 - **`donation-vault::bump_stream_ttl(stream_id)`**: Extends the persistent storage
-  TTL of `DataKey::Stream(stream_id)` back to 90 days. Can be called at any time,
-  requires no authorization, and remains accessible even while the vault is paused.
+  TTL of `DataKey::StreamV2(stream_id)` back to 90 days (legacy
+  `DataKey::Stream(stream_id)` entries migrate on first read). Can be called at
+  any time, requires no authorization, and remains accessible even while the
+  vault is paused.
 - **`ngo-registry::bump_ngo_ttl(owner)`**: Refreshes both the registry instance TTL
   (to 30 days) and the NGO's persistent storage TTL (`DataKey::Ngo(owner)`) back
   to 90 days without altering registration status. Requires no authorization.
@@ -313,7 +315,7 @@ the numeric code below (e.g. a failed `try_withdraw` surfacing `Error(5)`).
 ### `donation-vault`
 
 Codes are append-only and never renumbered; the `donation-vault` enum is
-currently allocated up to code 41. See [docs/UPGRADE_POLICY.md](docs/UPGRADE_POLICY.md). "Admin-gated" entry points first call
+currently allocated up to code 48. See [docs/UPGRADE_POLICY.md](docs/UPGRADE_POLICY.md). "Admin-gated" entry points first call
 `require_admin`, so they can also return `NotInitialized` (no admin) or
 `AdminRenounced`.
 
@@ -322,7 +324,7 @@ currently allocated up to code 41. See [docs/UPGRADE_POLICY.md](docs/UPGRADE_POL
 | 1 | `AlreadyInitialized` | `init` already created an admin. | `init` |
 | 2 | `NotInitialized` | No admin is stored. | `admin`, `propose_admin`, `cancel_admin_proposal`, `pause`, `unpause`, `set_treasury`, `clear_treasury`, `set_fee_bps`, `set_token_fee_bps`, `clear_token_fee_bps`, `set_min_deposit`, `set_cancel_grace_ledgers`, `set_max_streams_per_donor`, `set_min_duration`, `set_registry`, `renounce_admin`, `rescue_stream`, `upgrade`, `set_upgrade_delay`, `propose_upgrade`, `execute_upgrade`, `cancel_upgrade`, `sweep_surplus` |
 | 3 | `StreamNotFound` | No stream exists for the id. | `get_stream`, `pending_accrual`, `pending_payout`, `pending_refund`, `depletion_time`, `bump_stream_ttl`, `withdraw`, `withdraw_batch`, `withdraw_all`, `cancel_stream`, `cancel_streams`, `rescue_stream`, `top_up`, `modify_rate`, `transfer_stream` |
-| 4 | `InvalidAmount` | A deposit, rate, top-up, rate change, minimum deposit, or sweep amount was zero/negative (or a fee would swallow the first payout). | `create_stream`, `create_stream_with_start`, `create_stream_with_memo`, `top_up`, `modify_rate`, `set_min_deposit`, `sweep_surplus` |
+| 4 | `InvalidAmount` | A deposit, rate, top-up, balance reduction, rate change, minimum deposit, or sweep amount was zero/negative (or a fee would swallow the first payout). | `create_stream`, `create_stream_with_start`, `create_stream_with_memo`, `top_up`, `reduce_balance`, `modify_rate`, `set_min_deposit`, `sweep_surplus` |
 | 5 | `NothingToWithdraw` | The stream accrued nothing since its last checkpoint. | `withdraw` |
 | 6 | `ContractPaused` | The admin paused the vault; see [Pausing](#pausing). | `create_stream`, `create_stream_with_start`, `create_stream_with_memo`, `withdraw`, `withdraw_batch`, `withdraw_all`, `top_up`, `modify_rate`, `transfer_stream`, `sweep_surplus`, `sweep_surplus_to` |
 | 7 | `FeeTooHigh` | Fee above the 1,000 bps (10%) cap. | `set_fee_bps`, `set_token_fee_bps` |
@@ -361,6 +363,8 @@ currently allocated up to code 41. See [docs/UPGRADE_POLICY.md](docs/UPGRADE_POL
 | 43 | `StreamDrained` | `pause_stream` called on a stream that already paid out in full (status `Drained`). It was not cancelled. | `pause_stream` |
 | 44 | `StreamEmpty` | `pause_stream` called on a stream whose balance is zero but that is neither cancelled, drained nor paused. | `pause_stream` |
 | 45 | `InvalidRegistry` | `set_registry` was given an address that does not answer the registry's `ngo_count` probe: a plain account, the vault itself, or an unrelated contract. | `set_registry` |
+| 47 | `StreamNotActive` | `reduce_balance` settled a stream that is no longer `Active` (for example, settlement emptied the balance and marked it `Drained`). | `reduce_balance` |
+| 48 | `AmountTooLarge` | `reduce_balance` was given an amount equal to or greater than the stream's settled balance; a reduction must leave a positive balance. Use `cancel_stream` to return the full remainder. | `reduce_balance` |
 
 ### `ngo-registry`
 
