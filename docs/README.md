@@ -15,14 +15,18 @@ testing, deployment, pausing, and error codes, see the
 | [API.md](./API.md) | Public function reference: arguments, authorization, errors, and events for every entry point. |
 | [EVENTS.md](./EVENTS.md) | Every event the contracts publish, with its topics and data shape, for writing an indexer. |
 | [INDEXING.md](./INDEXING.md) | Event ordering, replay/idempotency guidance, stream lifecycle, and an event-based state rebuild example. |
+| [INTEGRATION.md](./INTEGRATION.md) | How a TypeScript client builds, simulates, authorizes, and retries calls with `@stellar/stellar-sdk`. |
 | [FEES.md](./FEES.md) | How the protocol fee is calculated, rounded, and paid to the treasury, with worked examples. |
 | [STORAGE.md](./STORAGE.md) | Which storage type each `DataKey` uses, the TTL policy, and the keep-alive entry points that prevent archival. |
 | [GLOSSARY.md](./GLOSSARY.md) | Precise definitions and examples for terms used in the stream lifecycle. |
 | [CLI.md](./CLI.md) | Copy-ready Stellar CLI commands for common testnet operations. |
 | [GAS.md](./GAS.md) | How to simulate each entry point with the `stellar` CLI and read its resource cost. |
+| [WASM_SIZE_INVESTIGATION.md](./WASM_SIZE_INVESTIGATION.md) | Baseline and experiment measurements for keeping contract Wasm binaries within their budgets. |
 | [THREAT_MODEL.md](./THREAT_MODEL.md) | What the contracts protect, who they defend against, what the admin can and cannot do, and which risks are accepted. |
 | [UPGRADE_POLICY.md](./UPGRADE_POLICY.md) | What integrators can rely on between releases: append-only error codes and the rules for storage-layout changes. |
+| [UPGRADING.md](./UPGRADING.md) | Operational runbook for upgrading a deployed contract, including storage checks and rollback planning. |
 | [MAINNET_CHECKLIST.md](./MAINNET_CHECKLIST.md) | Pre-launch sign-offs for audit status, admin custody, fees, treasury, registry, pause readiness, monitoring, deployment, and post-deploy verification. |
+| [DEPLOYMENT_VERIFICATION.md](./DEPLOYMENT_VERIFICATION.md) | How to verify that a deployed contract matches a recorded git commit and Wasm hash. |
 | [adr/](./adr/README.md) | Architecture decision records: why the contracts are built the way they are (lazy accrual, checked arithmetic, the registry check, TTL policy), with a template for new records. |
 
 When you add a document to this folder, add a row here in the same PR.

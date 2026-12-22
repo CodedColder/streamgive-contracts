@@ -18,3 +18,24 @@ pub const PERSISTENT_BUMP_AMOUNT: u32 = 90 * DAY_IN_LEDGERS;
 
 /// Persistent entry lifetime threshold (89 days in ledgers).
 pub const PERSISTENT_LIFETIME_THRESHOLD: u32 = PERSISTENT_BUMP_AMOUNT - DAY_IN_LEDGERS;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn day_in_ledgers_is_17280() {
+        assert_eq!(DAY_IN_LEDGERS, 17_280);
+    }
+
+    #[test]
+    fn lifetime_thresholds_are_below_their_bump_amounts() {
+        let instance_threshold = INSTANCE_LIFETIME_THRESHOLD;
+        let instance_bump = INSTANCE_BUMP_AMOUNT;
+        let persistent_threshold = PERSISTENT_LIFETIME_THRESHOLD;
+        let persistent_bump = PERSISTENT_BUMP_AMOUNT;
+
+        assert!(instance_threshold < instance_bump);
+        assert!(persistent_threshold < persistent_bump);
+    }
+}

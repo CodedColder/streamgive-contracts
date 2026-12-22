@@ -20,7 +20,7 @@ pub fn extend_instance_ttl(env: &Env) {
 /// its donor and NGO between activity.
 pub fn extend_stream_ttl(env: &Env, stream_id: u64) {
     env.storage().persistent().extend_ttl(
-        &DataKey::Stream(stream_id),
+        &DataKey::StreamV2(stream_id),
         STREAM_LIFETIME_THRESHOLD,
         STREAM_BUMP_AMOUNT,
     );
@@ -37,7 +37,7 @@ pub fn extend_cancelled_stream_ttl(
         .checked_add(grace_ledgers)
         .ok_or(Error::ArithmeticOverflow)?;
     env.storage().persistent().extend_ttl(
-        &DataKey::Stream(stream_id),
+        &DataKey::StreamV2(stream_id),
         STREAM_LIFETIME_THRESHOLD,
         bump_amount,
     );
