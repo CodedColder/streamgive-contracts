@@ -160,3 +160,16 @@ Treat these as relative sizes, not fee quotes:
   `modify_rate` plus a registry check when configured; `rescue_stream` skips
   NGO settlement and performs only a single donor refund transfer.
 - Rent depends on ledger state and TTL settings, so it is not tabulated.
+
+The vault's aggregate and per-donor lookup views are read-only and far
+cheaper, since each reads one or two instance/persistent entries and does no
+token calls or writes. Measured the same way, after one `create_stream`
+(100,000 units at 10 units/second) and one `withdraw`:
+
+| Function | Instructions | Memory (bytes) | Read entries | Write entries | Read bytes | Write bytes | Events size (bytes) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `total_withdrawn` | 56,003 | 8,570 | 1 | 0 | 0 | 0 | 0 |
+| `total_fees_collected` | 54,768 | 8,574 | 1 | 0 | 0 | 0 | 0 |
+| `donor_stream_count` | 43,250 | 7,247 | 2 | 0 | 0 | 0 | 0 |
+| `donor_totals` | 45,537 | 7,664 | 2 | 0 | 0 | 0 | 0 |
+| `streams_by_ngo` | 46,432 | 7,533 | 2 | 0 | 0 | 0 | 0 |
